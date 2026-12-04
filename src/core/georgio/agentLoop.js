@@ -95,7 +95,7 @@ function summarize(tool, output) {
 /**
  * @param {Parameters<typeof createGeorgioTools>[0]} deps
  * @param {{ q: string, sources?: string[], filters?: object }} request
- * @param {{ limits?: Partial<typeof AGENT_LIMITS>, now?: () => number }} [options]
+ * @param {{ limits?: Partial<typeof AGENT_LIMITS>, now?: () => number, onProgress?: (p: { stage: string, detail: string }) => void }} [options]
  */
 export async function runGeorgioAgent(deps, { q, sources, filters = {} }, options = {}) {
   const limits = { ...AGENT_LIMITS, ...options.limits };
@@ -125,6 +125,11 @@ export async function runGeorgioAgent(deps, { q, sources, filters = {} }, option
 
     const key = callKey(decision.tool, decision.input);
     state.done.add(key);
+    // Real progress for the UI: reported just before the tool actually runs.
+    options.onProgress?.({
+      stage: decision.tool === 'search_scores' ? (decision.followsLinkOf ? 'investigating-related' : 'searching') : 'examining',
+      detail: decision.reason,
+    });
     const t0 = now();
     let observation;
     try {

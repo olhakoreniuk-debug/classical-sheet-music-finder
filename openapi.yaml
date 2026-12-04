@@ -430,6 +430,64 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /georgio/chat:
+    post:
+      operationId: georgioChat
+      x-implementation-status: implemented
+      x-required-role: guest
+      summary: Ask 007 Georgio (one conversation turn)
+      description: |
+        One turn of a conversation with 007 Georgio. A language model (free tier,
+        server-side key) turns the message into validated search constraints, which
+        are merged with the conversation's earlier constraints. Georgio then asks a
+        clarifying question, looks up the scores of an earlier result, or runs the
+        bounded agent loop (as `GET /georgio/search`) and explains the verified
+        results. Without a configured or available language model, built-in rules
+        understand the message (`understoodBy: rules`); searching still works.
+
+        - The conversation state travels with the client (`state` in, `state` out),
+          is bounded and is re-validated on every turn; nothing is stored on the server.
+        - The language model never supplies results or links: results come only from
+          the sources; its explanation refers to results by number.
+        - Requests must come from an allowed Origin and are rate-limited per client.
+        - With `Accept: text/event-stream` the answer is a stream of Server-Sent Events:
+          `progress` ({ stage, detail }) while Georgio works, then one `result`
+          (a GeorgioChatResponse) or one `error` ({ title, status }).
+      tags:
+        - Works
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeorgioChatRequest'
+      responses:
+        '200':
+          description: Georgio's answer (JSON), or the event stream when requested.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeorgioChatResponse'
+            text/event-stream:
+              schema:
+                type: string
+                description: 'Server-Sent Events: progress*, then result or error.'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /works/{workId}/files:
     get:
       operationId: listWorkFiles
@@ -2029,6 +2087,97 @@ components:
         results: { type: array, items: { $ref: '#/components/schemas/GeorgioResult' } }
         sources: { type: array, items: { $ref: '#/components/schemas/SearchSourceStatus' } }
         notes: { type: array, items: { type: string } }
+    GeorgioConstraints:
+      type: object
+      description: The musical requirements of the conversation so far (validated vocabulary ids).
+      additionalProperties: false
+      properties:
+        title: { type: ['string', 'null'], maxLength: 100, description: 'A work, aria, movement or song title.' }
+        workTitle: { type: ['string', 'null'], maxLength: 100, description: 'The larger work (opera, oratorio, cycle).' }
+        composer: { type: ['string', 'null'], maxLength: 100 }
+        catalogueNumber: { type: ['string', 'null'], maxLength: 40 }
+        genres: { type: array, maxItems: 5, items: { type: string, maxLength: 40 } }
+        voices: { type: array, maxItems: 5, items: { type: string, maxLength: 40 } }
+        periods: { type: array, maxItems: 5, items: { type: string, maxLength: 40 } }
+        instruments: { type: array, maxItems: 5, items: { type: string, maxLength: 40 } }
+        character: { type: array, maxItems: 3, items: { type: string, maxLength: 40 }, description: 'Not documented by the sources; never used as a filter.' }
+        language: { type: ['string', 'null'], maxLength: 40 }
+        key: { type: ['string', 'null'], maxLength: 40 }
+        difficulty: { type: ['string', 'null'], enum: [easy, moderate, advanced, null] }
+        versionKind: { type: ['string', 'null'], enum: [original, arrangement, transcription, vocal-score, reduction, null] }
+        freeScoresOnly: { type: boolean }
+    GeorgioConversationState:
+      type: object
+      description: Bounded conversation state, returned by the server and sent back with the next message.
+      additionalProperties: false
+      properties:
+        constraints: { $ref: '#/components/schemas/GeorgioConstraints' }
+        lastResults:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              ref: { type: integer }
+              title: { type: string, maxLength: 200 }
+              composer: { type: ['string', 'null'], maxLength: 100 }
+              source: { $ref: '#/components/schemas/SearchSourceCode' }
+              pageUrl: { type: ['string', 'null'], maxLength: 500 }
+              workId: { type: ['integer', 'null'] }
+        history:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [role, text]
+            properties:
+              role: { type: string, enum: [user, georgio] }
+              text: { type: string, maxLength: 1200 }
+        asked: { type: array, maxItems: 5, items: { type: string, maxLength: 200 } }
+        pending: { type: ['string', 'null'], enum: [choose-result, null], description: 'Georgio asked which earlier result is meant; the next message answers.' }
+    GeorgioChatRequest:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 1000 }
+        sources: { type: array, uniqueItems: true, minItems: 1, items: { $ref: '#/components/schemas/SearchSourceCode' } }
+        state: { $ref: '#/components/schemas/GeorgioConversationState' }
+    GeorgioChatResponse:
+      type: object
+      required: [reply, highlights, clarification, notes, results, agent, understoodBy, languageModel, constraints, changes, state]
+      properties:
+        reply: { type: string, description: 'Georgio''s answer. Built from verified results only.' }
+        highlights:
+          type: array
+          items: { type: object, required: [ref, why], properties: { ref: { type: integer, minimum: 1 }, why: { type: string } } }
+        clarification:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [question, options, blocking]
+              properties:
+                question: { type: string }
+                options: { type: array, items: { type: string } }
+                blocking: { type: boolean, description: '`false`: optional; the search already ran.' }
+        notes: { type: array, items: { type: string }, description: 'What the sources cannot establish (character, difficulty ...).' }
+        results: { type: array, items: { $ref: '#/components/schemas/GeorgioResult' } }
+        agent:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GeorgioAgentRun'
+        understoodBy: { type: string, enum: [language-model, rules] }
+        languageModel:
+          type: object
+          required: [model, status]
+          properties:
+            model: { type: ['string', 'null'] }
+            status: { type: string, enum: [used, not-configured, quota, rate-limited, timeout, unavailable, bad-response] }
+        constraints: { $ref: '#/components/schemas/GeorgioConstraints' }
+        changes: { type: array, items: { type: string } }
+        state: { $ref: '#/components/schemas/GeorgioConversationState' }
     Source:
       type: object
       description: A source of works.

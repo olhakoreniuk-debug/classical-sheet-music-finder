@@ -23,6 +23,10 @@ export type GeorgioSearchQuery = operations['georgioSearch']['parameters']['quer
 export type GeorgioSearchResponse = Schemas['GeorgioSearchResponse'];
 export type GeorgioResult = Schemas['GeorgioResult'];
 export type WorkRecord = Schemas['WorkRecord'];
+export type GeorgioChatRequest = Schemas['GeorgioChatRequest'];
+export type GeorgioChatResponse = Schemas['GeorgioChatResponse'];
+export type GeorgioConversationState = Schemas['GeorgioConversationState'];
+export interface GeorgioProgress { stage: string; detail: string | null }
 
 export type ListWorksQuery = NonNullable<operations['listWorks']['parameters']['query']>;
 export type WorkSort = NonNullable<ListWorksQuery['sort']>;

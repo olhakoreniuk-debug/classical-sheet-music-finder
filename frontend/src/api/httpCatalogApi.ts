@@ -1,7 +1,7 @@
 // CatalogApi implementation that calls the REST API described in openapi.yaml.
 import { ApiError, isAbortError, isProblem } from './apiError';
 import type { CatalogApi, CreateWorkOptions, RequestOptions } from './catalogApi';
-import type { CreateWorkRequest, GeorgioSearchQuery, GeorgioSearchResponse, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, SourceList, Work, WorkPage } from './types';
+import type { CreateWorkRequest, GeorgioChatRequest, GeorgioChatResponse, GeorgioProgress, GeorgioSearchQuery, GeorgioSearchResponse, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, SourceList, Work, WorkPage } from './types';
 
 type FetchFn = typeof fetch;
 
@@ -87,6 +87,48 @@ export function createHttpCatalogApi(config: HttpCatalogApiConfig = {}): Catalog
 
     searchCatalogues(query: SearchCataloguesQuery, options?: RequestOptions) {
       return request<SearchResponse>(`/search${toQueryString(query)}`, { method: 'GET', ...withSignal(options) });
+    },
+
+    async georgioChat(body: GeorgioChatRequest, options?: RequestOptions & { onProgress?: (p: GeorgioProgress) => void }) {
+      let response: Response;
+      try {
+        response = await fetchFn(`${baseUrl}/georgio/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
+          body: JSON.stringify(body),
+          ...withSignal(options),
+        });
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        throw ApiError.network();
+      }
+      if (!response.ok) throw ApiError.fromProblem(await readProblem(response));
+      if (!response.body || !(response.headers.get('Content-Type') ?? '').includes('text/event-stream')) {
+        return (await response.json()) as GeorgioChatResponse;
+      }
+      // Server-Sent Events: progress events, then one result or error event.
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (value) buffer += value;
+        let end;
+        while ((end = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const event = /^event: (.+)$/m.exec(block)?.[1];
+          const data = /^data: (.+)$/m.exec(block)?.[1];
+          if (!event || !data) continue;
+          const parsed: unknown = JSON.parse(data);
+          if (event === 'progress') options?.onProgress?.(parsed as GeorgioProgress);
+          if (event === 'result') return parsed as GeorgioChatResponse;
+          if (event === 'error') {
+            const e = parsed as { title?: string; status?: number };
+            throw ApiError.fromProblem({ type: 'about:blank', title: e.title ?? 'Georgio could not finish this request.', status: e.status ?? 500 } as Problem);
+          }
+        }
+        if (done) throw ApiError.network();
+      }
     },
 
     georgioSearch(query: GeorgioSearchQuery, options?: RequestOptions) {

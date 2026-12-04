@@ -6,7 +6,7 @@ import { ApiError } from '../api/apiError';
 import type { CatalogApi, CreateWorkOptions, RequestOptions } from '../api/catalogApi';
 import { toQueryString } from '../api/httpCatalogApi';
 import type {
-  Composer, CreateWorkRequest, GeorgioSearchQuery, GeorgioSearchResponse, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, Source, SourceList, Work, WorkPage, WorkSort,
+  Composer, CreateWorkRequest, GeorgioChatRequest, GeorgioChatResponse, GeorgioSearchQuery, GeorgioSearchResponse, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, Source, SourceList, Work, WorkPage, WorkSort,
 } from '../api/types';
 import { demoSources, demoWorks } from './demoData';
 import { comparableUrl, validateCreateWork } from './mockValidation';
@@ -180,6 +180,17 @@ export function createMockCatalogApi(config: MockCatalogApiConfig = {}): Catalog
     async listSources(options?: RequestOptions): Promise<SourceList> {
       await delay(Math.min(delayMs, 150), options?.signal);
       return { data: [...sources].sort((a, b) => collator.compare(a.name, b.name)) };
+    },
+
+    async georgioChat(body: GeorgioChatRequest, options?: RequestOptions): Promise<GeorgioChatResponse> {
+      await delay(delayMs, options?.signal);
+      const reply = 'In demo mode I cannot reach IMSLP, OpenScore Lieder or a language model, so I cannot research this. Run the app with the real API to talk to me.';
+      const constraints = { genres: [], voices: [], periods: [], instruments: [], character: [], freeScoresOnly: false };
+      return {
+        reply, highlights: [], clarification: null, notes: [], results: [], agent: null, understoodBy: 'rules',
+        languageModel: { model: null, status: 'not-configured' }, constraints, changes: [],
+        state: { constraints, lastResults: [], history: [...(body.state?.history ?? []), { role: 'user' as const, text: body.message.slice(0, 600) }, { role: 'georgio' as const, text: reply }].slice(-8), asked: [] },
+      };
     },
 
     // Demo mode has no external catalogues, so Georgio explains that instead of inventing results.

@@ -34,13 +34,23 @@ export function criteriaFrom(q, filters = {}) {
     periods: add(c.periods, filters.period),
     key: filters.key ? parseKey(filters.key) ?? c.key : c.key,
     composer: filters.composer ?? c.composer,
+    language: filters.language ?? null,
   };
 }
+
+// Sources state languages as names (IMSLP "Italian") or ISO codes (Lieder "DE").
+const LANGUAGE_CODES = { it: 'italian', de: 'german', fr: 'french', en: 'english', la: 'latin', es: 'spanish', ru: 'russian', cs: 'czech', pl: 'polish' };
+const languageWords = (text) => matchKey(text).split(' ').map((w) => LANGUAGE_CODES[w] ?? w);
 
 /** match / mismatch / unknown for each requested criterion. */
 export function evaluateCriteria(criteria, record, calculated) {
   const out = [];
   const check = (criterion, status, basis) => out.push({ criterion, status, basis });
+  if (criteria.language) {
+    const wanted = languageWords(criteria.language)[0];
+    if (!record?.language) check(`language: ${criteria.language}`, 'unknown', null);
+    else check(`language: ${criteria.language}`, languageWords(record.language).includes(wanted) ? 'match' : 'mismatch', 'catalogue');
+  }
   if (criteria.composer) {
     if (!record?.composer) check(`composer: ${criteria.composer}`, 'unknown', null);
     else {

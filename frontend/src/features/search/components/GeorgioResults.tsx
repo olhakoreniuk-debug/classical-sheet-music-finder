@@ -1,4 +1,4 @@
-// Results of 007 Georgio's deep search. Shows only what the sources state
+// Building blocks for 007 Georgio's results (used in the chat). Shows only what the sources state
 // (with evidence), marks calculated values as calculated and unknowns as unknown.
 import type { GeorgioResult, GeorgioSearchResponse, WorkRecord } from '../../../api/types';
 import styles from './DiscoverPage.module.css';
@@ -21,10 +21,10 @@ const STOP_LABEL: Record<string, string> = {
   'time-budget': 'time budget used', 'needs-input': 'needs a more specific request',
 };
 
-function AgentSteps({ agent }: { agent: GeorgioSearchResponse['agent'] }) {
+export function AgentSteps({ agent, title = "Georgio's steps" }: { agent: GeorgioSearchResponse['agent']; title?: string }) {
   return (
-    <details className={styles.steps} open>
-      <summary>Georgio's steps ({agent.steps.length} of max {agent.maxSteps}), stopped: {STOP_LABEL[agent.stopReason] ?? agent.stopReason}</summary>
+    <details className={styles.steps}>
+      <summary>{title} ({agent.steps.length} of max {agent.maxSteps}), stopped: {STOP_LABEL[agent.stopReason] ?? agent.stopReason}</summary>
       <ol>
         {agent.steps.map((s) => (
           <li key={s.step}>
@@ -117,7 +117,7 @@ function Details({ record }: { record: WorkRecord }) {
   );
 }
 
-function ResultCard({ result }: { result: GeorgioResult }) {
+export function ResultCard({ result }: { result: GeorgioResult }) {
   return (
     <li className={styles.result}>
       <div className={styles.head}>
@@ -164,32 +164,5 @@ function ResultCard({ result }: { result: GeorgioResult }) {
       </ul>
       {(result.licence || result.attribution) && <p className={styles.licence}>{[result.licence, result.attribution].filter(Boolean).join(' · ')}</p>}
     </li>
-  );
-}
-
-export function GeorgioResults({ data }: { data: GeorgioSearchResponse }) {
-  const i = data.interpretation;
-  const understood = [
-    i.title && `title “${i.title}”`, i.composer && `composer ${i.composer}`, i.catalogueNumber && `catalogue no. ${i.catalogueNumber}`,
-    i.contributor && `${i.contributor.role} ${i.contributor.name}`, ...[...(i.genres ?? []), ...(i.voices ?? []), ...(i.instruments ?? []),
-    ...(i.periods ?? []), ...(i.versionKinds ?? [])].map(readable), i.key?.label, i.aCappella && 'a cappella',
-  ].filter(Boolean);
-  return (
-    <>
-      <p className={styles.statuses}>
-        Georgio understood: {understood.length ? understood.join(' · ') : 'free text'}
-        {i.searchText && <> · searched for “{i.searchText}”</>}
-      </p>
-      {data.sources.filter((s) => s.status !== 'ok' && s.status !== 'skipped').map((s) => (
-        <p key={s.source} role="status" className={styles.warning}>{s.name}: {s.status}.</p>
-      ))}
-      {data.notes.map((n) => <p key={n} className={styles.note}>{n}</p>)}
-      <AgentSteps agent={data.agent} />
-      {data.results.length > 0 && (
-        <ol className={styles.results} aria-label="Deep search results">
-          {data.results.map((r) => <ResultCard key={`${r.source}-${r.pageUrl ?? r.workId ?? r.title}`} result={r} />)}
-        </ol>
-      )}
-    </>
   );
 }

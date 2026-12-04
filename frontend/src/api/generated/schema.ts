@@ -176,6 +176,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/georgio/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask 007 Georgio (one conversation turn)
+         * @description One turn of a conversation with 007 Georgio. A language model (free tier,
+         *     server-side key) turns the message into validated search constraints, which
+         *     are merged with the conversation's earlier constraints. Georgio then asks a
+         *     clarifying question, looks up the scores of an earlier result, or runs the
+         *     bounded agent loop (as `GET /georgio/search`) and explains the verified
+         *     results. Without a configured or available language model, built-in rules
+         *     understand the message (`understoodBy: rules`); searching still works.
+         *
+         *     - The conversation state travels with the client (`state` in, `state` out),
+         *       is bounded and is re-validated on every turn; nothing is stored on the server.
+         *     - The language model never supplies results or links: results come only from
+         *       the sources; its explanation refers to results by number.
+         *     - Requests must come from an allowed Origin and are rate-limited per client.
+         *     - With `Accept: text/event-stream` the answer is a stream of Server-Sent Events:
+         *       `progress` ({ stage, detail }) while Georgio works, then one `result`
+         *       (a GeorgioChatResponse) or one `error` ({ title, status }).
+         */
+        post: operations["georgioChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/works/{workId}/files": {
         parameters: {
             query?: never;
@@ -1061,6 +1096,84 @@ export interface components {
             results: components["schemas"]["GeorgioResult"][];
             sources: components["schemas"]["SearchSourceStatus"][];
             notes: string[];
+        };
+        /** @description The musical requirements of the conversation so far (validated vocabulary ids). */
+        GeorgioConstraints: {
+            /** @description A work, aria, movement or song title. */
+            title?: string | null;
+            /** @description The larger work (opera, oratorio, cycle). */
+            workTitle?: string | null;
+            composer?: string | null;
+            catalogueNumber?: string | null;
+            genres?: string[];
+            voices?: string[];
+            periods?: string[];
+            instruments?: string[];
+            /** @description Not documented by the sources; never used as a filter. */
+            character?: string[];
+            language?: string | null;
+            key?: string | null;
+            /** @enum {string|null} */
+            difficulty?: "easy" | "moderate" | "advanced" | null;
+            /** @enum {string|null} */
+            versionKind?: "original" | "arrangement" | "transcription" | "vocal-score" | "reduction" | null;
+            freeScoresOnly?: boolean;
+        };
+        /** @description Bounded conversation state, returned by the server and sent back with the next message. */
+        GeorgioConversationState: {
+            constraints?: components["schemas"]["GeorgioConstraints"];
+            lastResults?: {
+                ref?: number;
+                title?: string;
+                composer?: string | null;
+                source?: components["schemas"]["SearchSourceCode"];
+                pageUrl?: string | null;
+                workId?: number | null;
+            }[];
+            history?: {
+                /** @enum {string} */
+                role: "user" | "georgio";
+                text: string;
+            }[];
+            asked?: string[];
+            /**
+             * @description Georgio asked which earlier result is meant; the next message answers.
+             * @enum {string|null}
+             */
+            pending?: "choose-result" | null;
+        };
+        GeorgioChatRequest: {
+            message: string;
+            sources?: components["schemas"]["SearchSourceCode"][];
+            state?: components["schemas"]["GeorgioConversationState"];
+        };
+        GeorgioChatResponse: {
+            /** @description Georgio's answer. Built from verified results only. */
+            reply: string;
+            highlights: {
+                ref: number;
+                why: string;
+            }[];
+            clarification: null | {
+                question: string;
+                options: string[];
+                /** @description `false`: optional; the search already ran. */
+                blocking: boolean;
+            };
+            /** @description What the sources cannot establish (character, difficulty ...). */
+            notes: string[];
+            results: components["schemas"]["GeorgioResult"][];
+            agent: null | components["schemas"]["GeorgioAgentRun"];
+            /** @enum {string} */
+            understoodBy: "language-model" | "rules";
+            languageModel: {
+                model: string | null;
+                /** @enum {string} */
+                status: "used" | "not-configured" | "quota" | "rate-limited" | "timeout" | "unavailable" | "bad-response";
+            };
+            constraints: components["schemas"]["GeorgioConstraints"];
+            changes: string[];
+            state: components["schemas"]["GeorgioConversationState"];
         };
         /** @description A source of works. */
         Source: {
@@ -1998,6 +2111,38 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    georgioChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeorgioChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Georgio's answer (JSON), or the event stream when requested. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeorgioChatResponse"];
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };

@@ -115,6 +115,7 @@ export async function loadContract(contractUrl) {
   });
   const idempotencyKeyValidator = strictAjv.compile(params.IdempotencyKey.schema);
   const createWorkValidator = strictAjv.compile(schemaRef('CreateWorkRequest'));
+  const bodyValidators = new Map();
   const responseValidators = new Map();
 
   const run = (validator, value, location) => (validator(value) ? [] : uniqueByField(validator.errors.map((e) => toFieldError(e, location))));
@@ -143,6 +144,11 @@ export async function loadContract(contractUrl) {
     /** @returns FieldError[] */
     validateCreateWork(body) {
       return run(createWorkValidator, body, 'body');
+    },
+    /** Validates a request body against a component schema. @returns FieldError[] */
+    validateBody(schemaName, body) {
+      if (!bodyValidators.has(schemaName)) bodyValidators.set(schemaName, strictAjv.compile(schemaRef(schemaName)));
+      return run(bodyValidators.get(schemaName), body, 'body');
     },
     /** For tests: validates a response body against a component schema. @returns {string[]} Ajv messages */
     validateResponse(schemaName, body) {

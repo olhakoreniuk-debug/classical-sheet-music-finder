@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { DemoBanner } from '../components/DemoBanner';
 import { MusicalBackdrop, TREBLE_CLEF_PATH } from '../components/MusicalBackdrop';
+import { GeorgioLauncher } from '../features/search/components/GeorgioLauncher';
 import { SourcesFooter } from '../features/sources/components/SourcesFooter';
 import { GlobalSearch } from '../features/works/components/GlobalSearch';
 import { useIsDemo } from './ApiContext';
@@ -81,6 +82,10 @@ export function Layout() {
         <Outlet />
       </main>
       <SourcesFooter />
+      {/* Room below the footer so the floating Georgio button never covers content. */}
+      <div className={styles.georgioSpace} aria-hidden="true" />
+      {/* One Georgio for the whole app: the layout stays mounted, so the conversation survives navigation. */}
+      <GeorgioLauncher />
     </div>
   );
 }

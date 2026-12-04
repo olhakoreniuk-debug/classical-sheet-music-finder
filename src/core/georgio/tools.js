@@ -30,7 +30,7 @@ export function createGeorgioTools(deps) {
           sources: SOURCE_LIST,
           filters: {
             type: 'object', additionalProperties: false,
-            properties: { composer: { type: 'string' }, genre: { type: 'string' }, voice: { type: 'string' }, instrument: { type: 'string' }, key: { type: 'string' }, period: { type: 'string' } },
+            properties: { composer: { type: 'string' }, genre: { type: 'string' }, voice: { type: 'string' }, instrument: { type: 'string' }, key: { type: 'string' }, period: { type: 'string' }, language: { type: 'string' } },
           },
         },
       },

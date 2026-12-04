@@ -28,6 +28,8 @@ import { createImslpGate, createImslpSearch } from '../src/adapters/imslp/imslpS
 import { createImslpWorkPages } from '../src/adapters/imslp/imslpWorkPage.js';
 import { createMusicXmlAnalyzer } from '../src/adapters/musicxml/musicXmlFiles.js';
 import { runGeorgioAgent } from '../src/core/georgio/agentLoop.js';
+import { runConversationTurn } from '../src/core/georgio/conversation.js';
+import { createChatModel, readChatModelConfig } from '../src/adapters/llm/chatModel.js';
 import { createLiederCatalog } from '../src/adapters/openscore/liederCatalog.js';
 import { readApiConfig } from '../src/web/apiConfig.js';
 import { loadContract } from '../src/web/contract.js';
@@ -55,6 +57,9 @@ const georgioDeps = {
   musicXml: createMusicXmlAnalyzer(),
   logger: console,
 };
+// Free-tier language model for conversations (server-side key only; optional).
+const chatModelConfig = readChatModelConfig(process.env);
+const languageModel = createChatModel(chatModelConfig);
 const app = createApp({
   useCases: {
     listWorks: (criteria) => listWorks(ports, criteria),
@@ -62,6 +67,11 @@ const app = createApp({
     createWork: (input) => createWork(ports, input),
     listSources: () => listSources(ports),
     georgioSearch: (request) => runGeorgioAgent(georgioDeps, request),
+    georgioChat: (body, options) => runConversationTurn(
+      { ...georgioDeps, languageModel },
+      { message: body.message, state: body.state, sources: body.sources },
+      options,
+    ),
     searchCatalogues: (criteria) => searchCatalogues(
       { listLocalWorks: (c) => listWorks(ports, c), externalSources, logger: console },
       criteria,
@@ -79,7 +89,8 @@ const app = createApp({
 const server = app.listen(config.port, config.host, () => {
   console.log(
     `API listening on http://${config.host}:${config.port}/api/v1 (writes ${config.writesEnabled ? 'enabled' : 'disabled'}, `
-      + `Google sign-in ${googleConfig ? 'enabled' : 'not configured'})`,
+      + `Google sign-in ${googleConfig ? 'enabled' : 'not configured'}, `
+      + `Georgio language model ${languageModel.available ? chatModelConfig.model : 'not configured (built-in rules)'})`,
   );
 });
 

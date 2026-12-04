@@ -8,7 +8,8 @@ import {
   WorkNotFoundError,
   WorkValidationError,
 } from '../core/errors.js';
-import { actorMiddleware, createAuthRouter, safeRequestPath } from './auth.js';
+import { actorMiddleware, createAuthRouter, originGuard, safeRequestPath } from './auth.js';
+import { createMemoryRateLimit } from './memoryRateLimit.js';
 import { frontendRouter } from './frontend.js';
 import { fingerprint } from './idempotency.js';
 import { jsonBody, securityHeaders, validateQuery, writeGuard } from './middleware.js';
@@ -154,8 +155,42 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
     });
   }
 
+  // ---------- POST /georgio/chat (conversational Georgio; read-only, spends LLM quota) ----------
+  if (useCases.georgioChat) {
+    const chatLimit = createMemoryRateLimit(config.chatRateLimit ?? { limit: 12, windowMs: 5 * 60_000 });
+    api.post(
+      '/georgio/chat',
+      originGuard(config), // only this site may spend the free-tier quota
+      validateQuery(contract, 'none', { malformed: true }),
+      jsonBody(),
+      async (req, res) => {
+        const errors = contract.validateBody('GeorgioChatRequest', req.body);
+        if (errors.length) throw problems.validation(errors);
+        const retryAfter = chatLimit.hit(req.ip ?? 'unknown');
+        if (retryAfter) throw problems.rateLimited(retryAfter);
+        res.set('Cache-Control', 'no-store');
+        if (req.accepts(['application/json', 'text/event-stream']) !== 'text/event-stream') {
+          return res.json(await useCases.georgioChat(req.body));
+        }
+        // Server-Sent Events: real progress from the agent, then the result.
+        res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
+        res.flushHeaders();
+        let open = true;
+        res.on('close', () => { open = false; });
+        const send = (event, data) => { if (open) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+        try {
+          send('result', await useCases.georgioChat(req.body, { onProgress: (p) => send('progress', { stage: p.stage, detail: p.detail ?? null }) }));
+        } catch (error) {
+          logger.error(`Georgio chat failed: ${error?.stack ?? error}`);
+          send('error', { title: 'Georgio could not finish this request.', status: 500 });
+        }
+        res.end();
+      },
+    );
+  }
+
   // Known paths with an unsupported method, then unknown paths.
-  api.all(['/works', '/works/:workId', '/sources', '/search', '/georgio/search'], () => {
+  api.all(['/works', '/works/:workId', '/sources', '/search', '/georgio/search', '/georgio/chat'], () => {
     throw problems.methodNotAllowed();
   });
   api.use(() => {
