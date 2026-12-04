@@ -36,6 +36,50 @@ export function readDbConfig(env = process.env) {
   };
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// Validates a postgres:// URL. Remote hosts must use sslmode=verify-full
+// (TLS with certificate and host name checks). Never echoes the URL.
+function parseDatabaseUrl(name, value) {
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new Error(`Invalid ${name}: not a URL.`);
+  }
+  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
+    throw new Error(`Invalid ${name}: must start with postgres:// or postgresql://.`);
+  }
+  if (!url.hostname || !url.username || !url.pathname.slice(1)) {
+    throw new Error(`Invalid ${name}: host, user and database name are required.`);
+  }
+  if (!LOCAL_HOSTS.has(url.hostname) && url.searchParams.get('sslmode') !== 'verify-full') {
+    throw new Error(`Invalid ${name}: remote databases need ?sslmode=verify-full.`);
+  }
+  return { connectionString: value.trim() };
+}
+
+/**
+ * Picks the connection for a program (ADR-0006, deployment on Neon).
+ *  - 'pooled' (the API): DATABASE_URL, e.g. Neon's -pooler endpoint.
+ *  - 'direct' (migrations, imports, admin CLI; they hold session advisory
+ *    locks that a transaction-mode pooler cannot keep): DATABASE_DIRECT_URL.
+ * Without these variables the local POSTGRES_* settings are used.
+ * @param {'pooled'|'direct'} connection
+ */
+export function resolveDbConfig(env = process.env, connection = 'pooled') {
+  const pooledUrl = env.DATABASE_URL?.trim();
+  const directUrl = env.DATABASE_DIRECT_URL?.trim();
+  if (connection === 'direct') {
+    if (directUrl) return parseDatabaseUrl('DATABASE_DIRECT_URL', directUrl);
+    if (pooledUrl) throw new Error('DATABASE_URL is set but DATABASE_DIRECT_URL is not. Migrations and imports need the direct (non-pooled) connection.');
+    return readDbConfig(env);
+  }
+  if (connection !== 'pooled') throw new Error(`Unknown connection type: ${connection}`);
+  if (pooledUrl) return parseDatabaseUrl('DATABASE_URL', pooledUrl);
+  return readDbConfig(env);
+}
+
 // Creates a connection pool. `options` overrides the pool defaults
 // (for example `max`, or `options: '-c search_path=...'` in tests).
 export function createPool(config = readDbConfig(), options = {}) {

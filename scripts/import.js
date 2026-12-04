@@ -9,7 +9,7 @@
 // Composition root: the only place that wires adapters to the core.
 import { createImslpClient } from '../src/adapters/imslp/imslpClient.js';
 import { createImslpSource } from '../src/adapters/imslp/imslpSource.js';
-import { createPool } from '../src/adapters/postgres/db.js';
+import { createPool, resolveDbConfig } from '../src/adapters/postgres/db.js';
 import { createPostgresRepository } from '../src/adapters/postgres/repository.js';
 import { formatSummary } from '../src/cli/formatSummary.js';
 import { DEFAULT_CRAWL_DELAY_MS, USAGE, parseImportOptions, readClientOptions } from '../src/cli/importOptions.js';
@@ -35,7 +35,7 @@ async function main() {
   }
 
   const client = createImslpClient(clientOptions);
-  const pool = createPool();
+  const pool = createPool(resolveDbConfig(process.env, 'direct'));
   const repo = createPostgresRepository(pool);
 
   // First Ctrl+C: finish the current page, then stop (the run stays resumable).

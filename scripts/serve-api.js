@@ -14,7 +14,7 @@
 import { generateToken, hashSecret } from '../src/adapters/crypto/secretHasher.js';
 import { readGoogleConfig } from '../src/adapters/google/config.js';
 import { createGoogleIdentityProvider } from '../src/adapters/google/googleIdentityProvider.js';
-import { createPool, readDbConfig } from '../src/adapters/postgres/db.js';
+import { createPool, resolveDbConfig } from '../src/adapters/postgres/db.js';
 import { createPostgresIdentityRepository } from '../src/adapters/postgres/identityRepository.js';
 import {
   createPostgresSourceQueries,
@@ -46,7 +46,7 @@ function readApiConfig(env) {
 
 const config = readApiConfig(process.env);
 const googleConfig = readGoogleConfig(process.env);
-const pool = createPool(readDbConfig(), { max: 10 });
+const pool = createPool(resolveDbConfig(process.env, 'pooled'), { max: 10 });
 const ports = {
   workQueries: createPostgresWorkQueries(pool),
   workCommands: createPostgresWorkCommands(pool),
