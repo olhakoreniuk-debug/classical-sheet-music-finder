@@ -24,7 +24,10 @@ import { getWork } from '../src/core/catalog/getWork.js';
 import { listSources } from '../src/core/catalog/listSources.js';
 import { listWorks } from '../src/core/catalog/listWorks.js';
 import { searchCatalogues } from '../src/core/search/searchCatalogues.js';
-import { createImslpSearch } from '../src/adapters/imslp/imslpSearch.js';
+import { createImslpGate, createImslpSearch } from '../src/adapters/imslp/imslpSearch.js';
+import { createImslpWorkPages } from '../src/adapters/imslp/imslpWorkPage.js';
+import { createMusicXmlAnalyzer } from '../src/adapters/musicxml/musicXmlFiles.js';
+import { runGeorgioAgent } from '../src/core/georgio/agentLoop.js';
 import { createLiederCatalog } from '../src/adapters/openscore/liederCatalog.js';
 import { readApiConfig } from '../src/web/apiConfig.js';
 import { loadContract } from '../src/web/contract.js';
@@ -40,13 +43,25 @@ const ports = {
   sourceQueries: createPostgresSourceQueries(pool),
 };
 // Live external catalogues for discovery search (read-only; nothing is imported).
-const externalSources = [createImslpSearch(), createLiederCatalog()];
+// One IMSLP crawl-delay gate for every IMSLP request of this process.
+const imslpGate = createImslpGate();
+const lieder = createLiederCatalog();
+const externalSources = [createImslpSearch({ gate: imslpGate }), lieder];
+// 007 Georgio (deterministic deep search; no AI model, nothing imported).
+const georgioDeps = {
+  listLocalWorks: (c) => listWorks(ports, c),
+  externalSources,
+  workDetails: { imslp: createImslpWorkPages({ gate: imslpGate }), 'openscore-lieder': lieder },
+  musicXml: createMusicXmlAnalyzer(),
+  logger: console,
+};
 const app = createApp({
   useCases: {
     listWorks: (criteria) => listWorks(ports, criteria),
     getWork: (workId) => getWork(ports, workId),
     createWork: (input) => createWork(ports, input),
     listSources: () => listSources(ports),
+    georgioSearch: (request) => runGeorgioAgent(georgioDeps, request),
     searchCatalogues: (criteria) => searchCatalogues(
       { listLocalWorks: (c) => listWorks(ports, c), externalSources, logger: console },
       criteria,

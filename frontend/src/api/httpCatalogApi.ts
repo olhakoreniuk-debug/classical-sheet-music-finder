@@ -1,7 +1,7 @@
 // CatalogApi implementation that calls the REST API described in openapi.yaml.
 import { ApiError, isAbortError, isProblem } from './apiError';
 import type { CatalogApi, CreateWorkOptions, RequestOptions } from './catalogApi';
-import type { CreateWorkRequest, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, SourceList, Work, WorkPage } from './types';
+import type { CreateWorkRequest, GeorgioSearchQuery, GeorgioSearchResponse, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, SourceList, Work, WorkPage } from './types';
 
 type FetchFn = typeof fetch;
 
@@ -87,6 +87,10 @@ export function createHttpCatalogApi(config: HttpCatalogApiConfig = {}): Catalog
 
     searchCatalogues(query: SearchCataloguesQuery, options?: RequestOptions) {
       return request<SearchResponse>(`/search${toQueryString(query)}`, { method: 'GET', ...withSignal(options) });
+    },
+
+    georgioSearch(query: GeorgioSearchQuery, options?: RequestOptions) {
+      return request<GeorgioSearchResponse>(`/georgio/search${toQueryString(query)}`, { method: 'GET', ...withSignal(options) });
     },
   };
 }

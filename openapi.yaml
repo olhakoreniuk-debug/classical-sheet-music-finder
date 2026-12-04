@@ -380,6 +380,56 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /georgio/search:
+    get:
+      operationId: georgioSearch
+      x-implementation-status: implemented
+      x-required-role: guest
+      summary: Deep musicological search (007 Georgio agent loop)
+      description: |
+        A bounded agent loop (no AI model is called): Georgio observes the results,
+        decides the next tool call (search, rephrase once, read a work page, follow a
+        related work the source names), and stops on success, when nothing useful is
+        left, or at its step or time limit. `agent.steps` shows every decision.
+
+        Each search step is a deterministic deep search. Interprets a natural-language
+        request (title, composer, catalogue number, genre, voice, instruments, key,
+        period, arrangement/contributor), runs the federated search, reads the
+        structured details of the best hits (IMSLP work pages, OpenScore Lieder
+        metadata), finds the requested piece inside larger works (an aria inside an
+        opera), links related works the sources name, and calculates key signatures
+        and vocal ranges from MusicXML where available.
+
+        - Every statement carries `evidence` pointing to the source record.
+        - `criteria[].status` is `match`, `mismatch` or `unknown`; only a stated
+          mismatch removes a result. Unknown values are shown as unknown.
+        - Calculated values (`calculated`) are labelled as calculated, never as catalogue data.
+        - Nothing is imported or stored. Slower than `/search` (it respects IMSLP's
+          2-second crawl delay for every page it reads).
+      tags:
+        - Works
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/SearchSources'
+        - { name: composer, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { name: genre, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 40 } }
+        - { name: voice, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 40 } }
+        - { name: instrument, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 40 } }
+        - { name: key, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 40 }, example: D minor }
+        - { name: period, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 40 } }
+      responses:
+        '200':
+          description: Interpretation, results with details and evidence, and source statuses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeorgioSearchResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /works/{workId}/files:
     get:
       operationId: listWorkFiles
@@ -1783,6 +1833,202 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SearchSourceStatus'
+    Evidence:
+      type: object
+      required: [source, url, field, excerpt]
+      properties:
+        source: { type: string }
+        url: { type: ['string', 'null'] }
+        field: { type: string, description: 'Where the statement comes from, e.g. "Section heading" or "Misc. Notes".' }
+        excerpt: { type: string, description: 'The source text, verbatim (shortened to 400 characters).' }
+    WorkPart:
+      type: object
+      description: A movement, aria, song or other part of a larger work.
+      required: [title, kind, character, location, verified, evidence]
+      properties:
+        title: { type: string }
+        kind: { type: ['string', 'null'], description: 'e.g. aria, recitative, sinfonia, song' }
+        character: { type: ['string', 'null'], description: 'Singing role, e.g. Irene.' }
+        location: { type: ['string', 'null'], description: 'e.g. "Atto II, sc. 8"' }
+        verified: { type: boolean, description: '`true`: stated by the source page; `false`: inferred.' }
+        evidence: { type: array, items: { $ref: '#/components/schemas/Evidence' } }
+    WorkVersion:
+      type: object
+      description: One edition, arrangement, transcription or other version. Distinct versions are never merged.
+      required: [kind, label, part, contributors, files, keyNote, publisher, copyright, notes]
+      properties:
+        kind: { type: string, description: 'edition, full-score, parts, vocal-score, arrangement, accompaniment, libretto, selection, recording' }
+        label: { type: ['string', 'null'] }
+        part: { type: ['string', 'null'] }
+        contributors:
+          type: array
+          items: { type: object, required: [name, role], properties: { name: { type: string }, role: { type: string } } }
+        files:
+          type: array
+          items:
+            type: object
+            required: [name, format, kind, url]
+            properties:
+              name: { type: string }
+              format: { type: string }
+              kind: { type: string, enum: [pdf, notation, audio, other] }
+              url: { type: ['string', 'null'], description: '`null` when the source does not allow direct links for automated clients (IMSLP); see the work page.' }
+        contents: { type: array, items: { type: string } }
+        keyNote: { type: ['string', 'null'], description: 'What the source says about key or transposition, verbatim.' }
+        publisher: { type: ['string', 'null'] }
+        copyright: { type: ['string', 'null'] }
+        notes: { type: ['string', 'null'] }
+    RelatedWork:
+      type: object
+      required: [title, composer, pageUrl, relation, evidence]
+      properties:
+        title: { type: string }
+        composer: { type: ['string', 'null'] }
+        pageUrl: { type: ['string', 'null'] }
+        relation: { type: string, enum: [borrows-from, reused-in, collection, related] }
+        evidence: { type: array, items: { $ref: '#/components/schemas/Evidence' } }
+        foundInResults:
+          type: object
+          description: The related work also appears in these results.
+          properties: { title: { type: string }, pageUrl: { type: ['string', 'null'] }, source: { type: string } }
+    WorkRecord:
+      type: object
+      description: Musicological record of one source page. Unknown values are `null` or empty.
+      required: [source, title, alternativeTitles, composer, attributionNote, catalogueNumber, genres, instruments, instrumentation, period, language, key, firstPerformance, compositionDate, contributors, structure, parts, versions, relatedWorks, pageUrl, evidence]
+      properties:
+        source: { type: string }
+        title: { type: string }
+        alternativeTitles: { type: array, items: { type: string } }
+        composer: { type: ['string', 'null'] }
+        attributionNote: { type: ['string', 'null'], description: 'Attribution statement kept verbatim, e.g. for a pasticcio.' }
+        catalogueNumber: { type: ['string', 'null'] }
+        genres: { type: array, items: { type: string } }
+        instruments: { type: array, items: { type: string } }
+        instrumentation: { type: ['string', 'null'] }
+        period: { type: ['string', 'null'] }
+        language: { type: ['string', 'null'] }
+        key:
+          type: ['object', 'null']
+          properties: { label: { type: string }, basis: { type: string, enum: [catalogue, calculated] } }
+        firstPerformance: { type: ['string', 'null'] }
+        compositionDate: { type: ['string', 'null'] }
+        contributors:
+          type: array
+          items: { type: object, required: [name, role], properties: { name: { type: string }, role: { type: string } } }
+        structure: { type: ['string', 'null'] }
+        parts: { type: array, items: { $ref: '#/components/schemas/WorkPart' } }
+        versions: { type: array, items: { $ref: '#/components/schemas/WorkVersion' } }
+        relatedWorks: { type: array, items: { $ref: '#/components/schemas/RelatedWork' } }
+        pageUrl: { type: ['string', 'null'] }
+        evidence: { type: array, items: { $ref: '#/components/schemas/Evidence' } }
+    MusicXmlAnalysis:
+      type: object
+      description: Calculated from the notated score; not catalogue data and not a tonal analysis.
+      required: [url, parts, keySignatures, basis, caveat]
+      properties:
+        url: { type: string }
+        basis: { type: string, enum: [calculated] }
+        caveat: { type: string }
+        keySignatures:
+          type: array
+          items: { type: object, properties: { label: { type: string }, fifths: { type: integer }, mode: { type: ['string', 'null'] } } }
+        parts:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              vocal: { type: boolean }
+              range:
+                type: ['object', 'null']
+                properties: { lowest: { type: string }, highest: { type: string }, lowestMidi: { type: integer }, highestMidi: { type: integer } }
+    GeorgioResult:
+      description: The fields of a SearchResult plus what Georgio found out.
+      type: object
+      required: [source, title, composer, catalogueNumber, pageUrl, workId, licence, attribution, files, filesListed, alsoAt, matchType, matchedParts, mentions, criteria, details, calculated]
+      properties:
+        source: { $ref: '#/components/schemas/SearchSourceCode' }
+        title: { type: string }
+        composer: { type: ['string', 'null'] }
+        catalogueNumber: { type: ['string', 'null'] }
+        pageUrl: { type: ['string', 'null'] }
+        workId: { type: ['integer', 'null'] }
+        licence: { type: ['string', 'null'] }
+        attribution: { type: ['string', 'null'] }
+        files: { type: array, items: { $ref: '#/components/schemas/ScoreFile' } }
+        filesListed: { type: boolean }
+        alsoAt: { type: array, items: { $ref: '#/components/schemas/SearchResultLocation' } }
+        matchType:
+          type: string
+          enum: [work, part, mention, search-hit, search-hit-without-details]
+          description: '`part`: the request is a part of this work (e.g. an aria of this opera); `mention`: the source notes mention it.'
+        matchedParts: { type: array, items: { $ref: '#/components/schemas/WorkPart' } }
+        mentions: { type: array, items: { $ref: '#/components/schemas/Evidence' } }
+        criteria:
+          type: array
+          items:
+            type: object
+            required: [criterion, status, basis]
+            properties:
+              criterion: { type: string }
+              status: { type: string, enum: [match, mismatch, unknown] }
+              basis: { type: ['string', 'null'], enum: [catalogue, calculated, null] }
+        details:
+          oneOf:
+            - $ref: '#/components/schemas/WorkRecord'
+            - type: 'null'
+        calculated:
+          oneOf:
+            - $ref: '#/components/schemas/MusicXmlAnalysis'
+            - type: 'null'
+    GeorgioAgentStep:
+      type: object
+      description: One loop iteration. Inputs contain only the query, sources, filters or a public page URL.
+      required: [step, tool, input, reason, observation, durationMs]
+      properties:
+        step: { type: integer, minimum: 1 }
+        tool: { type: string, enum: [search_scores, search_movements, get_work_metadata, get_parent_work, get_available_editions, analyze_musicxml_metadata] }
+        input: { type: object, additionalProperties: true, description: 'The tool input (query, sources, filters or a public page URL).' }
+        reason: { type: string, description: Why Georgio chose this action. }
+        observation: { type: string, description: 'What came back, summarized (or "source busy", "failed: ...").' }
+        durationMs: { type: integer, minimum: 0 }
+    GeorgioAgentRun:
+      type: object
+      description: 'The bounded agent loop: observe, decide, call one tool, evaluate, repeat.'
+      required: [steps, stopReason, maxSteps, timeBudgetMs]
+      properties:
+        steps: { type: array, items: { $ref: '#/components/schemas/GeorgioAgentStep' } }
+        stopReason: { type: string, enum: [success, no-more-actions, step-limit, time-budget, needs-input] }
+        stopNote: { type: ['string', 'null'] }
+        maxSteps: { type: integer }
+        timeBudgetMs: { type: integer }
+    GeorgioSearchResponse:
+      type: object
+      required: [query, interpretation, results, sources, notes, agent]
+      properties:
+        agent: { $ref: '#/components/schemas/GeorgioAgentRun' }
+        query: { type: string }
+        interpretation:
+          type: object
+          description: How the request was understood (deterministic). `searchText` is what the catalogues were asked.
+          properties:
+            searchText: { type: ['string', 'null'] }
+            title: { type: ['string', 'null'] }
+            keywords: { type: array, items: { type: string } }
+            composer: { type: ['string', 'null'] }
+            contributor: { type: ['object', 'null'], properties: { role: { type: string }, name: { type: string } } }
+            catalogueNumber: { type: ['string', 'null'] }
+            genres: { type: array, items: { type: string } }
+            voices: { type: array, items: { type: string } }
+            instruments: { type: array, items: { type: string } }
+            periods: { type: array, items: { type: string } }
+            versionKinds: { type: array, items: { type: string } }
+            key: { type: ['object', 'null'], properties: { label: { type: string } } }
+            aCappella: { type: boolean }
+        results: { type: array, items: { $ref: '#/components/schemas/GeorgioResult' } }
+        sources: { type: array, items: { $ref: '#/components/schemas/SearchSourceStatus' } }
+        notes: { type: array, items: { type: string } }
     Source:
       type: object
       description: A source of works.

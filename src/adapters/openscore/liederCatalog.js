@@ -12,6 +12,9 @@
 // both (mscx is missing for some).
 
 import { parse } from 'yaml';
+import { emptyWorkRecord, evidence } from '../../core/music/workModel.js';
+import { INSTRUMENTS, findTerms } from '../../core/music/vocabulary.js';
+import { extractCatalogueNumber } from '../../core/search/searchCatalogues.js';
 
 const DEFAULTS = {
   rawBaseUrl: 'https://raw.githubusercontent.com/OpenScore/Lieder/main',
@@ -61,10 +64,48 @@ export function buildLiederIndex({ scores, sets, composers }, { rawBaseUrl = DEF
       },
       titleKey: fold(title),
       haystack: fold([title, composer, composerRecord?.name, setName, score.lyricist].filter(Boolean).join(' ')),
+      details: {
+        id,
+        setName,
+        setPageUrl: setName ? `${repoUrl}/tree/main/scores/${encodePath(segments.slice(0, -1).join('/'))}` : null,
+        number: score.number ?? null,
+        lyricist: score.lyricist ?? null,
+        language: score.language ?? null,
+        instruments: score.instruments ?? null,
+      },
     });
   }
   entries.sort((a, b) => a.titleKey.localeCompare(b.titleKey));
   return entries;
+}
+
+/** WorkRecord (core/music/workModel.js) from an index entry; only fields the corpus states. */
+export function liederWorkRecord({ item, details }) {
+  const record = emptyWorkRecord('openscore-lieder', item.title, item.pageUrl);
+  const ev = (field, excerpt) => evidence('openscore-lieder', item.pageUrl, field, excerpt);
+  record.composer = item.composer;
+  record.catalogueNumber = extractCatalogueNumber(item.title);
+  record.genres = ['art-song'];
+  record.evidence.push(ev('corpus', 'OpenScore Lieder Corpus: a corpus of art songs (data/scores.yaml)'));
+  if (details.language) { record.language = details.language; record.evidence.push(ev('language', details.language)); }
+  if (details.lyricist) { record.contributors.push({ name: details.lyricist, role: 'lyricist' }); record.evidence.push(ev('lyricist', details.lyricist)); }
+  if (details.instruments) {
+    record.instrumentation = details.instruments;
+    record.instruments = findTerms(INSTRUMENTS, details.instruments).map((f) => f.term.id);
+    record.evidence.push(ev('instruments', details.instruments));
+  }
+  if (details.setName) {
+    record.relatedWorks.push({
+      title: details.setName, composer: item.composer, pageUrl: details.setPageUrl, relation: 'collection',
+      evidence: [ev('set', `${details.setName}${details.number ? `, no. ${details.number}` : ''}`)],
+    });
+  }
+  record.versions.push({
+    kind: 'edition', label: 'OpenScore Lieder transcription', part: null, contributors: [],
+    files: item.files.map((f) => ({ name: f.url.split('/').pop(), format: f.format, kind: f.kind, url: f.url })),
+    keyNote: null, publisher: 'OpenScore', copyright: LICENCE, notes: null,
+  });
+  return record;
 }
 
 /** Every word of q must occur; title matches rank first. Pure; exported for tests. */
@@ -117,6 +158,11 @@ export function createLiederCatalog(options = {}) {
     name: 'OpenScore Lieder',
     async search({ q, limit, offset }) {
       return searchLiederIndex(await getIndex(), { q, limit, offset });
+    },
+    /** WorkRecord for a song page URL returned by search(), from the corpus metadata only. */
+    async getWork({ pageUrl }) {
+      const entry = (await getIndex()).find((e) => e.item.pageUrl === pageUrl);
+      return entry ? liederWorkRecord(entry) : null;
     },
   };
 }

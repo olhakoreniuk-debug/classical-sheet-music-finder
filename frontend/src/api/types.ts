@@ -19,6 +19,10 @@ export type ScoreFile = Schemas['ScoreFile'];
 export type SearchSourceCode = Schemas['SearchSourceCode'];
 export type SearchSourceStatus = Schemas['SearchSourceStatus'];
 export type SearchCataloguesQuery = operations['searchCatalogues']['parameters']['query'];
+export type GeorgioSearchQuery = operations['georgioSearch']['parameters']['query'];
+export type GeorgioSearchResponse = Schemas['GeorgioSearchResponse'];
+export type GeorgioResult = Schemas['GeorgioResult'];
+export type WorkRecord = Schemas['WorkRecord'];
 
 export type ListWorksQuery = NonNullable<operations['listWorks']['parameters']['query']>;
 export type WorkSort = NonNullable<ListWorksQuery['sort']>;

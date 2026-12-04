@@ -92,10 +92,22 @@ export async function loadContract(contractUrl) {
     return { type: 'object', properties, additionalProperties: false };
   }
 
+  /** Query schema straight from an operation's parameter list (inline or $ref). */
+  function operationQuerySchema(path) {
+    const list = doc.paths[path].get.parameters.map((p) => (p.$ref ? params[p.$ref.split('/').pop()] : p)).filter((p) => p.in === 'query');
+    return {
+      type: 'object',
+      properties: Object.fromEntries(list.map((p) => [p.name, p.schema])),
+      required: list.filter((p) => p.required).map((p) => p.name),
+      additionalProperties: false,
+    };
+  }
+
   const queryValidators = {
     listWorks: coercingAjv.compile(querySchema(['Query', 'ComposerFilter', 'HasCatalogueNumber', 'SourceFilter', 'Sort', 'Limit', 'Offset'])),
     startGoogleSignIn: coercingAjv.compile(querySchema(['ReturnTo'])),
     searchCatalogues: coercingAjv.compile({ ...querySchema(['SearchQuery', 'SearchSources', 'SearchLimit', 'SearchPage']), required: ['q'] }),
+    georgioSearch: coercingAjv.compile(operationQuerySchema('/georgio/search')),
     none: coercingAjv.compile(querySchema([])),
   };
   const workIdValidator = coercingAjv.compile({

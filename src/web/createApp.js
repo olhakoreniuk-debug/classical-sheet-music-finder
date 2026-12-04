@@ -145,8 +145,17 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
     });
   }
 
+  // ---------- GET /georgio/search (007 Georgio deep search; read-only) ----------
+  if (useCases.georgioSearch) {
+    api.get('/georgio/search', validateQuery(contract, 'georgioSearch'), async (_req, res) => {
+      const { q, sources, ...filters } = res.locals.query;
+      res.set('Cache-Control', 'no-store');
+      res.json(await useCases.georgioSearch({ q, sources: sources?.split(','), filters }));
+    });
+  }
+
   // Known paths with an unsupported method, then unknown paths.
-  api.all(['/works', '/works/:workId', '/sources', '/search'], () => {
+  api.all(['/works', '/works/:workId', '/sources', '/search', '/georgio/search'], () => {
     throw problems.methodNotAllowed();
   });
   api.use(() => {

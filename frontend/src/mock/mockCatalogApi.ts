@@ -6,7 +6,7 @@ import { ApiError } from '../api/apiError';
 import type { CatalogApi, CreateWorkOptions, RequestOptions } from '../api/catalogApi';
 import { toQueryString } from '../api/httpCatalogApi';
 import type {
-  Composer, CreateWorkRequest, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, Source, SourceList, Work, WorkPage, WorkSort,
+  Composer, CreateWorkRequest, GeorgioSearchQuery, GeorgioSearchResponse, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, Source, SourceList, Work, WorkPage, WorkSort,
 } from '../api/types';
 import { demoSources, demoWorks } from './demoData';
 import { comparableUrl, validateCreateWork } from './mockValidation';
@@ -180,6 +180,17 @@ export function createMockCatalogApi(config: MockCatalogApiConfig = {}): Catalog
     async listSources(options?: RequestOptions): Promise<SourceList> {
       await delay(Math.min(delayMs, 150), options?.signal);
       return { data: [...sources].sort((a, b) => collator.compare(a.name, b.name)) };
+    },
+
+    // Demo mode has no external catalogues, so Georgio explains that instead of inventing results.
+    async georgioSearch(query: GeorgioSearchQuery, options?: RequestOptions): Promise<GeorgioSearchResponse> {
+      await delay(delayMs, options?.signal);
+      return {
+        query: query.q, results: [], sources: [],
+        interpretation: { searchText: query.q, title: null, keywords: [], composer: null, contributor: null, catalogueNumber: null, genres: [], voices: [], instruments: [], periods: [], versionKinds: [], key: null, aCappella: false },
+        notes: ['Deep search needs the real API (IMSLP and OpenScore Lieder are not available in demo mode).'],
+        agent: { steps: [], stopReason: 'no-more-actions', stopNote: null, maxSteps: 6, timeBudgetMs: 45000 },
+      };
     },
 
     // Demo mode searches only the demonstration works; external catalogues are not called.
