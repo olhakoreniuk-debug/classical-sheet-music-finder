@@ -9,6 +9,7 @@ import {
   WorkValidationError,
 } from '../core/errors.js';
 import { actorMiddleware, createAuthRouter, safeRequestPath } from './auth.js';
+import { frontendRouter } from './frontend.js';
 import { fingerprint } from './idempotency.js';
 import { jsonBody, securityHeaders, validateQuery, writeGuard } from './middleware.js';
 import { HttpProblem, problems, sendProblem } from './problems.js';
@@ -33,7 +34,7 @@ function worksLink(query, offset) {
  *   core use cases with their ports already bound
  * @param {Awaited<ReturnType<typeof import('./contract.js').loadContract>>} deps.contract
  * @param {ReturnType<typeof import('./idempotency.js').createIdempotencyStore>} deps.idempotency
- * @param {{ writesEnabled: boolean, allowedOrigins: string[] }} deps.config
+ * @param {{ writesEnabled: boolean, allowedOrigins: string[], trustProxy?: number, frontendDir?: string | null }} deps.config
  * @param {{ error: Function }} [deps.logger]
  * @param {{ sessionDeps: object, identityProvider: object | null }} [deps.auth]
  *   sessions and sign-in (ADR-0008); without it, every request is a guest and /auth/* is absent
@@ -43,7 +44,15 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
   app.disable('x-powered-by');
   app.set('etag', false);
   app.set('query parser', 'simple'); // flat key/value pairs; repeated keys become arrays (rejected by the contract)
+  // Behind a reverse proxy (Railway), req.ip comes from X-Forwarded-For, but only
+  // as many hops as configured; with 0 the header is ignored and cannot be spoofed.
+  app.set('trust proxy', config.trustProxy ?? 0);
   app.use(securityHeaders);
+
+  // Liveness for the platform: no database call, so it never wakes Neon.
+  app.get('/healthz', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+  });
 
   const api = express.Router();
   if (auth) {
@@ -136,6 +145,7 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
   });
 
   app.use(API_PREFIX, api);
+  if (config.frontendDir) app.use(frontendRouter(config.frontendDir));
   app.use((_req, _res, next) => next(problems.notFound('There is no such resource.')));
 
   // ---------- errors -> Problem Details ----------

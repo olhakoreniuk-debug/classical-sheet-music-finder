@@ -84,7 +84,8 @@ export function originGuard(config) {
 /** Fixed-window rate limit per hashed client address, stored in PostgreSQL. */
 export function rateLimit({ identityRepository, hashSecret }, { bucket, windowSeconds, limit }) {
   return async (req, _res, next) => {
-    const client = req.socket.remoteAddress ?? 'unknown';
+    // req.ip honours the app's 'trust proxy' setting (the real client behind Railway's proxy).
+    const client = req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const { allowed } = await identityRepository.hitRateLimit({ bucket, keyHash: hashSecret(`${bucket}|${client}`), windowSeconds, limit });
     if (!allowed) return next(problems.rateLimited(windowSeconds));
     next();

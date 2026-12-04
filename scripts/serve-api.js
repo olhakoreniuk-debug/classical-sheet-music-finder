@@ -2,12 +2,10 @@
 // Reads configuration, creates the PostgreSQL adapters, binds them to the core
 // use cases and starts Express. Never prints credentials.
 //
-// Configuration (.env):
-//   API_HOST              default 127.0.0.1 (loopback only, ADR-0003)
-//   API_PORT              default 3000
-//   API_WRITES_ENABLED    'true' to allow POST /works (default: writes disabled)
-//   API_ALLOWED_ORIGINS   extra origins allowed to write, comma-separated
-//                         (e.g. the Vite dev server http://localhost:5173)
+// Configuration (.env locally, platform variables in production):
+//   API_HOST, API_PORT/PORT, API_WRITES_ENABLED, API_ALLOWED_ORIGINS,
+//   TRUST_PROXY, FRONTEND_DIST_DIR   see src/web/apiConfig.js
+//   DATABASE_URL (pooled) or POSTGRES_*   see src/adapters/postgres/db.js
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OIDC_REDIRECT_URI
 //                         Google sign-in (ADR-0008); all empty = sign-in off
 
@@ -25,24 +23,10 @@ import { createWork } from '../src/core/catalog/createWork.js';
 import { getWork } from '../src/core/catalog/getWork.js';
 import { listSources } from '../src/core/catalog/listSources.js';
 import { listWorks } from '../src/core/catalog/listWorks.js';
+import { readApiConfig } from '../src/web/apiConfig.js';
 import { loadContract } from '../src/web/contract.js';
 import { createApp } from '../src/web/createApp.js';
 import { createIdempotencyStore } from '../src/web/idempotency.js';
-
-function readApiConfig(env) {
-  const host = env.API_HOST?.trim() || '127.0.0.1';
-  const portText = env.API_PORT?.trim() || '3000';
-  const port = Number(portText);
-  if (!/^\d+$/.test(portText) || port < 1 || port > 65_535) throw new Error('Invalid API_PORT: must be 1-65535.');
-  const own = [`http://${host}:${port}`, `http://localhost:${port}`, `http://127.0.0.1:${port}`];
-  const extra = (env.API_ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
-  return {
-    host,
-    port,
-    writesEnabled: env.API_WRITES_ENABLED?.trim().toLowerCase() === 'true',
-    allowedOrigins: [...new Set([...own, ...extra])],
-  };
-}
 
 const config = readApiConfig(process.env);
 const googleConfig = readGoogleConfig(process.env);
