@@ -8,8 +8,14 @@
 //   API_WRITES_ENABLED    'true' to allow POST /works (default: writes disabled)
 //   API_ALLOWED_ORIGINS   extra origins allowed to write, comma-separated
 //                         (e.g. the Vite dev server http://localhost:5173)
+//   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OIDC_REDIRECT_URI
+//                         Google sign-in (ADR-0008); all empty = sign-in off
 
+import { generateToken, hashSecret } from '../src/adapters/crypto/secretHasher.js';
+import { readGoogleConfig } from '../src/adapters/google/config.js';
+import { createGoogleIdentityProvider } from '../src/adapters/google/googleIdentityProvider.js';
 import { createPool, readDbConfig } from '../src/adapters/postgres/db.js';
+import { createPostgresIdentityRepository } from '../src/adapters/postgres/identityRepository.js';
 import {
   createPostgresSourceQueries,
   createPostgresWorkCommands,
@@ -39,6 +45,7 @@ function readApiConfig(env) {
 }
 
 const config = readApiConfig(process.env);
+const googleConfig = readGoogleConfig(process.env);
 const pool = createPool(readDbConfig(), { max: 10 });
 const ports = {
   workQueries: createPostgresWorkQueries(pool),
@@ -55,10 +62,17 @@ const app = createApp({
   contract: await loadContract(new URL('../openapi.yaml', import.meta.url)),
   idempotency: createIdempotencyStore(),
   config,
+  auth: {
+    sessionDeps: { identityRepository: createPostgresIdentityRepository(pool), hashSecret, generateToken },
+    identityProvider: googleConfig ? createGoogleIdentityProvider(googleConfig) : null,
+  },
 });
 
 const server = app.listen(config.port, config.host, () => {
-  console.log(`API listening on http://${config.host}:${config.port}/api/v1 (writes ${config.writesEnabled ? 'enabled' : 'disabled'})`);
+  console.log(
+    `API listening on http://${config.host}:${config.port}/api/v1 (writes ${config.writesEnabled ? 'enabled' : 'disabled'}, `
+      + `Google sign-in ${googleConfig ? 'enabled' : 'not configured'})`,
+  );
 });
 
 async function shutdown() {

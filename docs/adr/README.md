@@ -16,6 +16,7 @@ ADR before they are implemented (Assignment 2, requirement 6).
 | [0004](0004-express-as-http-adapter.md) | Express.js as the HTTP adapter | Accepted |
 | [0005](0005-react-typescript-vite-frontend.md) | React, TypeScript and Vite for the frontend | Accepted |
 | [0006](0006-schema-changes-only-through-migrations.md) | Database schema changes only through migrations (D-4) | Accepted (to be implemented in T1) |
+| [0008](0008-user-roles-authentication-authorization.md) | User roles, Google authentication and authorization (RBAC), moderated submissions | Accepted (not yet implemented) |
 
 ## Format
 

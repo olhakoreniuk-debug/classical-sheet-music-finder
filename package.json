@@ -14,13 +14,21 @@
     "import": "node --env-file-if-exists=.env scripts/import.js",
     "verify:import": "node --env-file-if-exists=.env scripts/verify-import.js",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.js",
-    "api": "node --env-file-if-exists=.env scripts/serve-api.js"
+    "api": "node --env-file-if-exists=.env scripts/serve-api.js",
+    "user:grant-admin": "node --env-file-if-exists=.env scripts/grant-admin.js",
+    "auth:setup": "node scripts/setup-google-auth.js",
+    "auth:check": "node --env-file-if-exists=.env scripts/check-google-auth.js"
   },
   "dependencies": {
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "express": "5.3.0",
+    "openid-client": "6.9.0",
     "pg": "^8.23.1",
     "yaml": "2.9.1"
+  },
+  "overrides": {
+    "jose": "6.2.17",
+    "oauth4webapi": "3.8.8"
   }
 }
