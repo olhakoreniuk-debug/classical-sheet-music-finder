@@ -23,6 +23,13 @@ export const problems = {
   writesDisabled: () => new HttpProblem(403, 'writes-disabled', 'Writes are disabled', 'This server does not accept changes.'),
   originNotAllowed: () =>
     new HttpProblem(403, 'origin-not-allowed', 'Request origin not allowed', 'Changes are accepted only from the same origin as the server.'),
+  authenticationRequired: () =>
+    new HttpProblem(401, 'authentication-required', 'Authentication required', 'Sign in to use this operation.'),
+  rateLimited: (retryAfterSeconds) => {
+    const problem = new HttpProblem(429, 'rate-limited', 'Too many requests', `Try again in ${retryAfterSeconds} seconds.`);
+    problem.retryAfter = retryAfterSeconds;
+    return problem;
+  },
   notFound: (detail) => new HttpProblem(404, 'not-found', 'Not found', detail),
   workNotFound: (workId) => new HttpProblem(404, 'not-found', 'Work not found', `There is no work with id ${workId}.`),
   methodNotAllowed: () => new HttpProblem(405, null, 'Method Not Allowed', 'This method is not supported for this resource.'),
@@ -39,6 +46,7 @@ export const problems = {
 
 /** Writes a problem response. `instance` is the request path. */
 export function sendProblem(res, problem, instance) {
+  if (problem.retryAfter) res.set('Retry-After', String(problem.retryAfter));
   const body = { type: problem.type, title: problem.title, status: problem.status };
   if (problem.detail) body.detail = problem.detail;
   body.instance = instance;

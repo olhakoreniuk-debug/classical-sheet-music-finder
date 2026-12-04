@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Classical Sheet Music Finder API
-  version: 1.0.0
+  version: 2.0.0
   summary: Browse, search and extend a catalogue of classical music works from several sources.
   description: |
     REST API for the Classical Sheet Music Finder catalogue. The catalogue is
@@ -50,7 +50,56 @@ info:
       current state; `413` for a request body that is too large; `415` for a
       wrong request media type; `422` for a well-formed request body that fails
       validation; and `500` for an unexpected server error. Validation problems
-      list every invalid field in `errors`.
+      list every invalid field in `errors`. Authentication adds `401` (no valid
+      session), role checks add `403` (`insufficient-role`), and rate limits
+      add `429`.
+
+    ## Roles and authentication (ADR-0008)
+
+    There are three roles:
+
+    - **Guest** (no session): reads the whole public catalogue, including
+      source names, attribution, licences and external source links
+      (`pageUrl`, `sourceRecordId`, `homepageUrl`), and the metadata of
+      published files. Guests cannot download files stored by this service,
+      submit anything, or use account or administration operations.
+    - **Registered User** (session, role `user`): everything a Guest can do,
+      plus downloading published files, submitting works, files and change
+      requests for moderation, the own submissions dashboard and the own
+      account.
+    - **Admin** (session, role `admin`): everything, including moderation,
+      `POST /works`, user management and the audit log.
+
+    Sign-in uses **Google OpenID Connect** (Authorization Code Flow with PKCE,
+    `state` and `nonce`), handled entirely by the server. After sign-in the
+    server sets its own session cookie `__Host-csmf_session` (`HttpOnly`,
+    `Secure`, `SameSite=Lax`, valid for 7 days, revocable at any time). Google
+    tokens never reach the client. Operations show their required role in
+    `x-required-role` and in their description; the server enforces every rule.
+
+    **Moderation:** every submission by a Registered User needs explicit Admin
+    approval before anything becomes public. Submitted files stay in private
+    quarantine and are never available to their submitter. There is no
+    personal file storage.
+
+    ## Implementation status
+
+    Each operation carries `x-implementation-status`:
+
+    - `implemented`: available in the current server;
+    - `partial`: available, but part of the described behaviour is planned
+      (the description says which part);
+    - `planned`: specified by ADR-0008 but **not implemented yet**; the server
+      currently answers `404` for these paths.
+
+    ## Versioning
+
+    `2.0.0` (from `1.0.0`): `POST /works` becomes Admin-only, which is a
+    breaking change for writers; everything else is additive. The URL stays
+    `/api/v1` because every public read operation (`GET /works`,
+    `GET /works/{workId}`, `GET /sources`) is unchanged and the only client is
+    this project's own frontend. The URL version changes only if a public read
+    operation breaks.
 
 servers:
   - url: /api/v1
@@ -65,14 +114,35 @@ tags:
     description: |
       Classical music works in the catalogue, each with an optional composer,
       catalogue number and link to the work's page at its source.
+  - name: Files
+    description: |
+      Sheet-music files of published works. Their metadata is public; downloads
+      require a Registered User. Planned (ADR-0008).
+  - name: Authentication
+    description: |
+      Google sign-in, the session and sign-out. Planned (ADR-0008).
+  - name: Account
+    description: |
+      The signed-in user's own account and submissions dashboard. Planned (ADR-0008).
+  - name: Submissions
+    description: |
+      Proposals by Registered Users for the shared catalogue: new works, files
+      and change requests. Every submission needs Admin approval. Planned (ADR-0008).
+  - name: Administration
+    description: |
+      Moderation, catalogue management, users and the audit log. Admin only.
+      Planned (ADR-0008).
 
 paths:
   /works:
     get:
       operationId: listWorks
+      x-implementation-status: implemented
+      x-required-role: guest
       summary: List works
       description: |
-        Returns a page of works from all sources. All filters are optional and
+        Returns a page of **published** works from all sources. Anyone may call
+        it; the response is the same for every role. All filters are optional and
         are combined with AND. Results are ordered by `sort`, with the work `id`
         as a tie-breaker so that pagination is stable. A filter that matches
         nothing (including an unknown `source` code) returns `200` with an empty
@@ -107,12 +177,21 @@ paths:
 
     post:
       operationId: createWork
-      summary: Add a work manually
+      x-implementation-status: partial
+      x-required-role: admin
+      summary: Add a work directly (Admin)
       description: |
-        Adds a work that is not provided by an external source. The new work
-        belongs to the source `manual`. Works imported from external sources
-        cannot be created or changed through this API, and imports never
-        overwrite manually added works.
+        **Admin only** (ADR-0008). Adds a work that is not provided by an
+        external source and publishes it immediately. Registered Users propose
+        works through `POST /submissions` instead, which always requires Admin
+        approval. The new work belongs to the source `manual`. Works imported
+        from external sources cannot be created or changed through this API,
+        and imports never overwrite manually added works.
+
+        **Implementation status:** creation, validation, duplicates and
+        idempotency are implemented; the Admin session requirement (`401`,
+        `403 insufficient-role`) is planned. Until then the server protects
+        this operation with the local-development rules below.
 
         **Duplicates:** if any work, from any source, already has the same
         `pageUrl`, the request fails with `409`.
@@ -134,7 +213,8 @@ paths:
         publicly reachable server.
       tags:
         - Works
-      security: []
+      security:
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -184,6 +264,8 @@ paths:
                   $ref: '#/components/examples/ManualWorkExample'
         '400':
           $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -200,8 +282,10 @@ paths:
   /works/{workId}:
     get:
       operationId: getWork
+      x-implementation-status: implemented
+      x-required-role: guest
       summary: Get one work
-      description: Returns a single work by its identifier.
+      description: Returns a single **published** work by its identifier. Anyone may call it; the response is the same for every role.
       tags:
         - Works
       security: []
@@ -229,6 +313,8 @@ paths:
   /sources:
     get:
       operationId: listSources
+      x-implementation-status: implemented
+      x-required-role: guest
       summary: List sources
       description: |
         Returns every source that works can come from, ordered by `name`.
@@ -254,7 +340,1084 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /works/{workId}/files:
+    get:
+      operationId: listWorkFiles
+      x-implementation-status: planned
+      x-required-role: guest
+      summary: List the published files of a work
+      description: |
+        **Planned (ADR-0008).** Returns the metadata of the work's **published**
+        files (format, size, licence, attribution). Anyone may call it. It never
+        contains a download address or storage location; downloads use
+        `GET /files/{fileId}/download`.
+      tags:
+        - Files
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/WorkId'
+      responses:
+        '200':
+          description: The published files of the work (possibly none).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedFileList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /files/{fileId}/download:
+    get:
+      operationId: downloadFile
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Download a published file
+      description: |
+        **Planned (ADR-0008).** Registered Users and Admins only. Redirects
+        (`303`) to a short-lived link (valid for 60 seconds) that downloads the
+        file as an attachment. Only published files can be downloaded; any
+        other file id answers `404`. The download is recorded in the audit log.
+      tags:
+        - Files
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/FileId'
+      responses:
+        '303':
+          $ref: '#/components/responses/DownloadRedirect'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/google/start:
+    get:
+      operationId: startGoogleSignIn
+      x-implementation-status: planned
+      x-required-role: guest
+      summary: Start Google sign-in
+      description: |
+        **Planned (ADR-0008).** Creates a single-use sign-in transaction
+        (`state`, `nonce`, PKCE verifier; valid for 10 minutes), sets a
+        short-lived `__Host-csmf_oidc` cookie and redirects the browser to
+        Google. Opened by a normal link, not by `fetch`. Registration and
+        sign-in use the same flow; new accounts get the role `user`.
+      tags:
+        - Authentication
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ReturnTo'
+      responses:
+        '302':
+          description: Redirect to Google's authorization endpoint.
+          headers:
+            Location:
+              description: Google's authorization URL with `state`, `nonce` and the PKCE challenge.
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/google/callback:
+    get:
+      operationId: completeGoogleSignIn
+      x-implementation-status: planned
+      x-required-role: guest
+      summary: Google sign-in callback
+      description: |
+        **Planned (ADR-0008).** Google redirects the browser here. The server
+        checks the transaction (`state`, expiry, single use), exchanges the code
+        with the PKCE verifier, verifies the ID token (signature, issuer,
+        audience, expiry, `nonce`, `email_verified`), identifies the user by
+        Google's `sub`, creates the session cookie `__Host-csmf_session` and
+        redirects to the stored `returnTo`.
+
+        Every outcome is a redirect: on any failure (cancelled consent, invalid
+        or reused `state`, invalid token, disabled account) the browser goes to
+        `/login?error=sign-in-failed` without details. **Exception to the
+        unknown-parameter rule:** additional parameters sent by Google (for
+        example `scope`, `authuser`, `prompt`, `hd`, `iss`) are ignored.
+      tags:
+        - Authentication
+      security: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: The `state` value of the sign-in transaction.
+          schema:
+            type: string
+            maxLength: 512
+        - name: code
+          in: query
+          required: false
+          description: Authorization code from Google.
+          schema:
+            type: string
+            maxLength: 2048
+        - name: error
+          in: query
+          required: false
+          description: Error code from Google, e.g. `access_denied`.
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        '302':
+          description: Signed in (redirect to `returnTo`) or failed (redirect to `/login?error=sign-in-failed`).
+          headers:
+            Location:
+              description: A relative path in this application.
+              schema:
+                type: string
+                format: uri-reference
+            Set-Cookie:
+              description: The session cookie `__Host-csmf_session` on success.
+              schema:
+                type: string
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/session:
+    get:
+      operationId: getSession
+      x-implementation-status: planned
+      x-required-role: guest
+      summary: Who is signed in
+      description: |
+        **Planned (ADR-0008).** Returns the signed-in user, or `user: null` for
+        a guest. For the user interface only; the server never relies on it to
+        authorize anything. Contains no tokens.
+      tags:
+        - Authentication
+      security:
+        - {}
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The current session.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/logout:
+    post:
+      operationId: logout
+      x-implementation-status: planned
+      x-required-role: guest
+      summary: Sign out
+      description: |
+        **Planned (ADR-0008).** Revokes the current session and clears the
+        cookie. Answers `204` also when there is no session. Same-origin
+        requests only (CSRF protection).
+      tags:
+        - Authentication
+      security:
+        - {}
+        - sessionCookie: []
+      responses:
+        '204':
+          description: Signed out.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/logout-all:
+    post:
+      operationId: logoutAll
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Sign out everywhere
+      description: '**Planned (ADR-0008).** Revokes all sessions of the signed-in user.'
+      tags:
+        - Authentication
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: All sessions revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /account:
+    get:
+      operationId: getAccount
+      x-implementation-status: planned
+      x-required-role: user
+      summary: The own account
+      description: '**Planned (ADR-0008).** The signed-in user''s account.'
+      tags:
+        - Account
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The account.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateAccount
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Change the own display name
+      description: '**Planned (ADR-0008).** The only editable field is `displayName`.'
+      tags:
+        - Account
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdate'
+      responses:
+        '200':
+          description: The updated account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteAccount
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Delete the own account
+      description: |
+        **Planned (ADR-0008).** Revokes all sessions, withdraws pending
+        submissions (their quarantined files are deleted) and removes personal
+        data. Published catalogue records are kept, subject to privacy,
+        attribution and copyright obligations (pre-launch requirement P-2).
+        The last active Admin cannot delete their account (`409`).
+      tags:
+        - Account
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: The account was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /account/submissions:
+    get:
+      operationId: listOwnSubmissions
+      x-implementation-status: planned
+      x-required-role: user
+      summary: The submissions dashboard
+      description: |
+        **Planned (ADR-0008).** The signed-in user's submissions with their
+        status and the Admin's feedback, newest first. Contains no file
+        addresses, download links or storage locations: submitters cannot
+        preview or download their submitted files.
+      tags:
+        - Account
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionStatusFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of the user's submissions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /submissions:
+    post:
+      operationId: createSubmission
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Submit a work, a file or a change request
+      description: |
+        **Planned (ADR-0008).** Proposes content for the shared catalogue. The
+        submission is always `pending` until an Admin approves it; nothing is
+        public before that.
+
+        - `kind: work`: a new work (stored as a pending work, not listed
+          publicly);
+        - `kind: file`: a file for an existing work (published or the user's
+          own pending work); the PDF is sent afterwards with
+          `PUT /submissions/{submissionId}/file`;
+        - `kind: change`: a change request for a published work; the published
+          record is unchanged until approval.
+
+        Same-origin `application/json` only. Rate-limited per user.
+      tags:
+        - Submissions
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionRequest'
+      responses:
+        '201':
+          description: The submission was created.
+          headers:
+            Location:
+              description: URL of the submission.
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /submissions/{submissionId}:
+    get:
+      operationId: getOwnSubmission
+      x-implementation-status: planned
+      x-required-role: user
+      summary: One own submission
+      description: '**Planned (ADR-0008).** Status, proposed data and feedback of one of the user''s own submissions; other users'' submissions answer `404`. No file access.'
+      tags:
+        - Submissions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '200':
+          description: The submission.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: correctSubmission
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Correct a pending submission
+      description: |
+        **Planned (ADR-0008).** Replaces the proposed data of an own `pending`
+        submission. The revision number increases and the submission stays
+        `pending` for review. Not allowed in other states (`409`).
+      tags:
+        - Submissions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionRequest'
+      responses:
+        '200':
+          description: The corrected submission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /submissions/{submissionId}/withdraw:
+    post:
+      operationId: withdrawSubmission
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Withdraw a pending submission
+      description: '**Planned (ADR-0008).** Own `pending` submissions only. A withdrawn file is deleted from quarantine after 30 days.'
+      tags:
+        - Submissions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '200':
+          description: The withdrawn submission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /submissions/{submissionId}/resubmit:
+    post:
+      operationId: resubmitSubmission
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Resubmit a withdrawn submission
+      description: '**Planned (ADR-0008).** Own `withdrawn` submissions only (within 30 days, while a file is still kept); the submission becomes `pending` again. A rejected submission is not resubmitted; the user creates a new one.'
+      tags:
+        - Submissions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '200':
+          description: The resubmitted submission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /submissions/{submissionId}/file:
+    put:
+      operationId: uploadSubmissionFile
+      x-implementation-status: planned
+      x-required-role: user
+      summary: Send the PDF of a file submission
+      description: |
+        **Planned (ADR-0008).** For own `pending` submissions of kind `file`.
+        The body is the raw PDF (`application/pdf`), at most 20 MB. The file
+        must start with `%PDF-`; encrypted PDFs and PDFs with JavaScript or
+        embedded files are rejected (`422`). Sending a file again replaces the
+        previous one and increases the revision. The file goes to private
+        quarantine for moderation and is scanned for malware; it is never
+        available to the submitter.
+      tags:
+        - Submissions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              contentMediaType: application/pdf
+      responses:
+        '200':
+          description: The file was received.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/submissions:
+    get:
+      operationId: listSubmissionsForModeration
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: The moderation queue
+      description: '**Planned (ADR-0008).** All submissions, filterable by status and kind; oldest pending first by default.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionStatusFilter'
+        - $ref: '#/components/parameters/SubmissionKindFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of submissions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubmissionPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/submissions/{submissionId}:
+    get:
+      operationId: getSubmissionForModeration
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: One submission for moderation
+      description: '**Planned (ADR-0008).** Includes the submitter, the proposed data, the rights declaration and, for files, size, SHA-256 and malware-scan status.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '200':
+          description: The submission.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubmission'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/submissions/{submissionId}/file:
+    get:
+      operationId: inspectSubmissionFile
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Inspect a quarantined file
+      description: |
+        **Planned (ADR-0008).** Redirects (`303`) to a 60-second link that
+        downloads the quarantined file as an attachment. Only for files whose
+        malware scan is `clean`; otherwise `409` (fail closed). Every
+        inspection is recorded.
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '303':
+          $ref: '#/components/responses/DownloadRedirect'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/submissions/{submissionId}/approve:
+    post:
+      operationId: approveSubmission
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Approve and publish a submission
+      description: |
+        **Planned (ADR-0008).** Publishes a `pending` submission: a new work
+        becomes public, a change request is applied, a file is moved out of
+        quarantine and becomes downloadable by Registered Users. For files the
+        malware scan must be `clean` and a rights review must be included;
+        otherwise `409` or `422`.
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequest'
+      responses:
+        '200':
+          description: The approved submission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubmission'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/submissions/{submissionId}/reject:
+    post:
+      operationId: rejectSubmission
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Reject a submission with feedback
+      description: '**Planned (ADR-0008).** Feedback is required and shown to the submitter. A rejected file is deleted from quarantine after 30 days.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectionRequest'
+      responses:
+        '200':
+          description: The rejected submission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubmission'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/works/{workId}:
+    patch:
+      operationId: updateWork
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Edit a manually added work
+      description: '**Planned (ADR-0008).** Admin edits of works from the source `manual`. Imported works cannot be edited through the API (`409`, ADR-0002); they can only be hidden.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/WorkId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkChanges'
+      responses:
+        '200':
+          description: The updated work.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/works/{workId}/visibility:
+    put:
+      operationId: setWorkVisibility
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Hide or restore a work
+      description: '**Planned (ADR-0008).** Hidden works disappear from the public catalogue; works from any source can be hidden and restored.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/WorkId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisibilityRequest'
+      responses:
+        '204':
+          description: The visibility was changed.
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/files/{fileId}/withdraw:
+    post:
+      operationId: withdrawFile
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Take a published file down
+      description: '**Planned (ADR-0008).** The file is no longer listed or downloadable; existing download links expire within 60 seconds.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/FileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectionRequest'
+      responses:
+        '204':
+          description: The file was withdrawn.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users:
+    get:
+      operationId: listUsers
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: List users
+      description: '**Planned (ADR-0008).**'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of users.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users/{userId}:
+    patch:
+      operationId: updateUser
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Change a user's role or status
+      description: |
+        **Planned (ADR-0008).** Disabling a user revokes their sessions; a role
+        change rotates them. The last active Admin cannot be demoted or
+        disabled (`409`). Granting `admin` through the API is not possible
+        (ADR-0008: Admins are provisioned on the command line), so `role` only
+        accepts `user`.
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: The updated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users/{userId}/sessions:
+    delete:
+      operationId: revokeUserSessions
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: Revoke all sessions of a user
+      description: '**Planned (ADR-0008).** Takes effect on the user''s next request.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: The sessions were revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/audit-log:
+    get:
+      operationId: listAuditLog
+      x-implementation-status: planned
+      x-required-role: admin
+      summary: The audit log
+      description: '**Planned (ADR-0008).** Security-relevant events, newest first. Never contains tokens, cookies or signed links.'
+      tags:
+        - Administration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of audit entries.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEntryPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/InsufficientRole'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-csmf_session
+      description: |
+        The application's own session (ADR-0008), created after Google
+        sign-in. `HttpOnly`, `Secure`, `SameSite=Lax`, valid for 7 days and
+        revocable. State-changing requests must also come from an allowed
+        origin (same-origin) and use the documented media type.
+
+  headers:
+    PrivateNoStore:
+      description: Personal responses are never stored by shared caches.
+      schema:
+        type: string
+        enum:
+          - private, no-store
+    RetryAfter:
+      description: Seconds to wait before trying again.
+      schema:
+        type: integer
+        minimum: 1
+
   parameters:
     Query:
       name: q
@@ -342,6 +1505,51 @@ components:
         maxLength: 255
         pattern: '^[\x21-\x7E]+$'
       example: 0f8fad5b-d9cb-469f-a165-70867728950e
+
+    FileId:
+      name: fileId
+      in: path
+      description: Identifier of a published file.
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    SubmissionId:
+      name: submissionId
+      in: path
+      description: Identifier of a submission.
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    UserId:
+      name: userId
+      in: path
+      description: Identifier of a user.
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    ReturnTo:
+      name: returnTo
+      in: query
+      description: Relative path in this application to return to after sign-in (default `/`). Must start with a single `/` (not `//` or `/\`); other values are rejected with `400`.
+      required: false
+      schema:
+        type: string
+        maxLength: 2000
+        pattern: '^/(?![/\\])'
+    SubmissionStatusFilter:
+      name: status
+      in: query
+      description: Only submissions in this status.
+      required: false
+      schema:
+        $ref: '#/components/schemas/SubmissionStatus'
+    SubmissionKindFilter:
+      name: kind
+      in: query
+      description: Only submissions of this kind.
+      required: false
+      schema:
+        $ref: '#/components/schemas/SubmissionKind'
 
   schemas:
     Id:
@@ -691,6 +1899,617 @@ components:
           items:
             $ref: '#/components/schemas/FieldError'
 
+    Role:
+      type: string
+      description: '`user` (Registered User) or `admin`. A Guest has no session and therefore no role.'
+      enum:
+        - user
+        - admin
+
+    SessionUser:
+      type: object
+      required:
+        - id
+        - displayName
+        - role
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        displayName:
+          type: string
+          minLength: 1
+        role:
+          $ref: '#/components/schemas/Role'
+      additionalProperties: false
+
+    SessionInfo:
+      type: object
+      required:
+        - user
+      properties:
+        user:
+          description: The signed-in user, or `null` for a guest.
+          oneOf:
+            - $ref: '#/components/schemas/SessionUser'
+            - type: 'null'
+      additionalProperties: false
+
+    Account:
+      type: object
+      required:
+        - id
+        - displayName
+        - email
+        - role
+        - createdAt
+        - lastLoginAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type:
+            - string
+            - 'null'
+          format: email
+          description: Contact address from Google; not an identifier and not editable here.
+        role:
+          $ref: '#/components/schemas/Role'
+        createdAt:
+          type: string
+          format: date-time
+        lastLoginAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+      additionalProperties: false
+
+    AccountUpdate:
+      type: object
+      required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '\S'
+      additionalProperties: false
+
+    AdminUser:
+      type: object
+      required:
+        - id
+        - displayName
+        - email
+        - role
+        - status
+        - createdAt
+        - lastLoginAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        displayName:
+          type: string
+          minLength: 1
+        email:
+          type:
+            - string
+            - 'null'
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          type: string
+          enum:
+            - active
+            - disabled
+        createdAt:
+          type: string
+          format: date-time
+        lastLoginAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+      additionalProperties: false
+
+    UserUpdate:
+      type: object
+      description: At least one property. `role` can only be set to `user` (demotion); Admins are granted on the command line.
+      minProperties: 1
+      properties:
+        role:
+          type: string
+          enum:
+            - user
+        status:
+          type: string
+          enum:
+            - active
+            - disabled
+      additionalProperties: false
+
+    UserPage:
+      type: object
+      required:
+        - data
+        - page
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      additionalProperties: false
+
+    LicenceReference:
+      type: object
+      description: The licence of a file, as recorded with its evidence.
+      required:
+        - code
+        - name
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: SPDX identifier (e.g. `CC0-1.0`) or `public-domain`.
+        name:
+          type: string
+          minLength: 1
+      additionalProperties: false
+
+    PublishedFile:
+      type: object
+      description: Public metadata of a published file. Never contains a download address or storage location.
+      required:
+        - id
+        - format
+        - sizeBytes
+        - licence
+        - attribution
+        - publishedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        format:
+          type: string
+          enum:
+            - pdf
+        sizeBytes:
+          type: integer
+          minimum: 1
+        licence:
+          $ref: '#/components/schemas/LicenceReference'
+        attribution:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          description: Text that must be shown with the file, or `null`.
+        publishedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    PublishedFileList:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublishedFile'
+      additionalProperties: false
+
+    SubmissionKind:
+      type: string
+      enum:
+        - work
+        - file
+        - change
+
+    SubmissionStatus:
+      type: string
+      enum:
+        - pending
+        - approved
+        - rejected
+        - withdrawn
+
+    WorkChanges:
+      type: object
+      description: Proposed new values for a work; only the properties to change. Same rules as `CreateWorkRequest`.
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: '\S'
+        composerName:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 200
+          pattern: '\S'
+        catalogueNumber:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 100
+          pattern: '\S'
+        pageUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+          maxLength: 2000
+          pattern: '^https?://'
+      additionalProperties: false
+
+    RightsDeclaration:
+      type: object
+      description: The submitter's statement about the rights in a file. Stored as evidence; it does not replace the Admin's rights review.
+      required:
+        - licenceCode
+        - editionSource
+        - confirmsRights
+      properties:
+        licenceCode:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: Licence of the edition (SPDX identifier, `public-domain`, or `own-work`).
+        editionSource:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Where the edition comes from (publisher, year, or "my own engraving").
+        confirmsRights:
+          type: boolean
+          const: true
+          description: Confirms that composition, lyrics and edition may be shared, or that the submitter owns the rights.
+      additionalProperties: false
+
+    WorkSubmissionRequest:
+      type: object
+      required:
+        - kind
+        - work
+      properties:
+        kind:
+          type: string
+          const: work
+        work:
+          $ref: '#/components/schemas/CreateWorkRequest'
+        comment:
+          $ref: '#/components/schemas/SubmissionComment'
+      additionalProperties: false
+
+    FileSubmissionRequest:
+      type: object
+      required:
+        - kind
+        - workId
+        - rights
+      properties:
+        kind:
+          type: string
+          const: file
+        workId:
+          $ref: '#/components/schemas/Id'
+        rights:
+          $ref: '#/components/schemas/RightsDeclaration'
+        comment:
+          $ref: '#/components/schemas/SubmissionComment'
+      additionalProperties: false
+
+    ChangeSubmissionRequest:
+      type: object
+      required:
+        - kind
+        - workId
+        - changes
+      properties:
+        kind:
+          type: string
+          const: change
+        workId:
+          $ref: '#/components/schemas/Id'
+        changes:
+          $ref: '#/components/schemas/WorkChanges'
+        comment:
+          $ref: '#/components/schemas/SubmissionComment'
+      additionalProperties: false
+
+    SubmissionComment:
+      type:
+        - string
+        - 'null'
+      maxLength: 2000
+      description: Optional note for the Admin.
+
+    SubmissionRequest:
+      description: A new work, a file for a work, or a change request for a published work.
+      oneOf:
+        - $ref: '#/components/schemas/WorkSubmissionRequest'
+        - $ref: '#/components/schemas/FileSubmissionRequest'
+        - $ref: '#/components/schemas/ChangeSubmissionRequest'
+      discriminator:
+        propertyName: kind
+        mapping:
+          work: '#/components/schemas/WorkSubmissionRequest'
+          file: '#/components/schemas/FileSubmissionRequest'
+          change: '#/components/schemas/ChangeSubmissionRequest'
+
+    Submission:
+      type: object
+      description: A submission as its submitter sees it (status and feedback; never file access).
+      required:
+        - id
+        - kind
+        - status
+        - revision
+        - workId
+        - title
+        - fileReceived
+        - feedback
+        - submittedAt
+        - updatedAt
+        - decidedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        kind:
+          $ref: '#/components/schemas/SubmissionKind'
+        status:
+          $ref: '#/components/schemas/SubmissionStatus'
+        revision:
+          type: integer
+          minimum: 1
+          description: Increases with every correction.
+        workId:
+          description: 'The work concerned (for `kind: work`, the pending work created by the submission).'
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        title:
+          type: string
+          minLength: 1
+          description: Title of the proposed or concerned work, for display.
+        fileReceived:
+          type:
+            - boolean
+            - 'null'
+          description: 'For `kind: file`, whether the PDF has been received; `null` for other kinds.'
+        feedback:
+          type:
+            - string
+            - 'null'
+          description: The Admin's feedback, or `null`.
+        submittedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+      additionalProperties: false
+
+    SubmissionPage:
+      type: object
+      required:
+        - data
+        - page
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Submission'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      additionalProperties: false
+
+    MalwareScanStatus:
+      type: string
+      description: '`clean` is required for inspection and approval; `error` blocks both (fail closed).'
+      enum:
+        - pending
+        - clean
+        - infected
+        - error
+
+    AdminSubmission:
+      type: object
+      description: A submission as an Admin sees it.
+      required:
+        - submission
+        - submittedBy
+        - proposal
+        - file
+      properties:
+        submission:
+          $ref: '#/components/schemas/Submission'
+        submittedBy:
+          oneOf:
+            - $ref: '#/components/schemas/SessionUser'
+            - type: 'null'
+          description: The submitter, or `null` if the account was deleted.
+        proposal:
+          description: The proposed data (the original request body of the latest revision).
+          $ref: '#/components/schemas/SubmissionRequest'
+        file:
+          description: For file submissions, the received file; never a storage location.
+          oneOf:
+            - type: object
+              required:
+                - sizeBytes
+                - sha256
+                - scanStatus
+              properties:
+                sizeBytes:
+                  type: integer
+                  minimum: 1
+                sha256:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                scanStatus:
+                  $ref: '#/components/schemas/MalwareScanStatus'
+              additionalProperties: false
+            - type: 'null'
+      additionalProperties: false
+
+    AdminSubmissionPage:
+      type: object
+      required:
+        - data
+        - page
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminSubmission'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      additionalProperties: false
+
+    RightsReview:
+      type: object
+      description: The Admin's recorded rights review for a file (architecture §11), per country.
+      required:
+        - countries
+        - compositionCleared
+        - lyricsCleared
+        - editionLicenceConfirmed
+        - attribution
+      properties:
+        countries:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            pattern: '^[A-Z]{2}$'
+          description: ISO 3166-1 alpha-2 codes the review applies to.
+        compositionCleared:
+          type: boolean
+          const: true
+        lyricsCleared:
+          type: boolean
+          const: true
+          description: '`true` also when the work has no lyrics.'
+        editionLicenceConfirmed:
+          type: boolean
+          const: true
+        attribution:
+          type:
+            - string
+            - 'null'
+          maxLength: 1000
+        notes:
+          type:
+            - string
+            - 'null'
+          maxLength: 2000
+      additionalProperties: false
+
+    ApprovalRequest:
+      type: object
+      properties:
+        feedback:
+          type:
+            - string
+            - 'null'
+          maxLength: 2000
+        rightsReview:
+          description: Required for file submissions.
+          $ref: '#/components/schemas/RightsReview'
+      additionalProperties: false
+
+    RejectionRequest:
+      type: object
+      required:
+        - feedback
+      properties:
+        feedback:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: '\S'
+      additionalProperties: false
+
+    VisibilityRequest:
+      type: object
+      required:
+        - visibility
+      properties:
+        visibility:
+          type: string
+          enum:
+            - published
+            - hidden
+        reason:
+          type:
+            - string
+            - 'null'
+          maxLength: 2000
+      additionalProperties: false
+
+    AuditEntry:
+      type: object
+      required:
+        - id
+        - action
+        - actor
+        - target
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        action:
+          type: string
+          minLength: 1
+          description: e.g. `auth.sign_in`, `submission.approve`, `file.download`, `user.disable`.
+        actor:
+          oneOf:
+            - $ref: '#/components/schemas/SessionUser'
+            - type: 'null'
+        target:
+          type:
+            - string
+            - 'null'
+          description: e.g. `submission:12`, `user:4`.
+        createdAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    AuditEntryPage:
+      type: object
+      required:
+        - data
+        - page
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      additionalProperties: false
+
   responses:
     InvalidRequest:
       description: A query or path parameter is invalid, or a query parameter is not defined for this operation.
@@ -721,11 +2540,84 @@ components:
             status: 400
             detail: The request body is not valid JSON.
             instance: /api/v1/works
+    Unauthorized:
+      description: No valid session. Sign in with Google first (`GET /auth/google/start`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://classical-sheet-music-finder.local/problems/authentication-required
+            title: Authentication required
+            status: 401
+            detail: Sign in to use this operation.
+            instance: /api/v1/submissions
+    InsufficientRole:
+      description: The signed-in user's role does not allow this operation (e.g. a Registered User calling an Admin operation).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://classical-sheet-music-finder.local/problems/insufficient-role
+            title: Insufficient role
+            status: 403
+            detail: This operation requires the role admin.
+            instance: /api/v1/admin/submissions
+    StateConflict:
+      description: |
+        The operation is not allowed in the resource's current state, e.g.
+        correcting a submission that is not `pending`, inspecting or approving
+        a file whose malware scan is not `clean`, or demoting the last Admin.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://classical-sheet-music-finder.local/problems/invalid-state
+            title: Not allowed in the current state
+            status: 409
+            detail: Only pending submissions can be corrected.
+            instance: /api/v1/submissions/12
+    TooManyRequests:
+      description: Too many requests from this client or user; try again later.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://classical-sheet-music-finder.local/problems/rate-limited
+            title: Too many requests
+            status: 429
+            detail: Try again in 60 seconds.
+            instance: /api/v1/submissions
+    DownloadRedirect:
+      description: Redirect to a link that is valid for 60 seconds and downloads the file as an attachment. Never cached.
+      headers:
+        Location:
+          description: The short-lived download link.
+          schema:
+            type: string
+            format: uri
+        Cache-Control:
+          schema:
+            type: string
+            enum:
+              - no-store
+        Referrer-Policy:
+          schema:
+            type: string
+            enum:
+              - no-referrer
     Forbidden:
       description: |
         The server does not allow this operation: writes are disabled in this
-        server's configuration, or the request does not come from the same
-        origin as the server.
+        server's configuration, the request does not come from the same
+        origin as the server, or (for operations with a required role) the
+        signed-in user's role is insufficient (`insufficient-role`).
       content:
         application/problem+json:
           schema:

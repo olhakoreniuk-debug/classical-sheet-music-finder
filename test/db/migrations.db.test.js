@@ -20,10 +20,10 @@ async function recorded(pool) {
 test('a new, empty schema is created by running all migrations, and a second run changes nothing', async () => {
   const db = await createTestSchema({ migrate: false });
   try {
-    assert.deepEqual(await runMigrations(db.pool, { dirUrl: MIGRATIONS_DIR }), { baselined: false, applied: ['0001', '0002'] });
+    assert.deepEqual(await runMigrations(db.pool, { dirUrl: MIGRATIONS_DIR }), { baselined: false, applied: ['0001', '0002', '0003'] });
     await db.pool.query("INSERT INTO composers (name) VALUES ('Schubert, Franz')");
     assert.deepEqual(await runMigrations(db.pool, { dirUrl: MIGRATIONS_DIR }), { baselined: false, applied: [] });
-    assert.deepEqual(await recorded(db.pool), [{ version: '0001', baselined: false }, { version: '0002', baselined: false }]);
+    assert.deepEqual(await recorded(db.pool), [{ version: '0001', baselined: false }, { version: '0002', baselined: false }, { version: '0003', baselined: false }]);
     const { rows } = await db.pool.query('SELECT count(*)::int AS n FROM composers');
     assert.equal(rows[0].n, 1);
   } finally {
@@ -43,17 +43,17 @@ test('an existing populated schema is baselined at 0001, then 0002 keeps its row
 
     await db.pool.query("INSERT INTO import_runs (status) VALUES ('succeeded')");
 
-    assert.deepEqual(await runMigrations(db.pool, { dirUrl: MIGRATIONS_DIR }), { baselined: true, applied: ['0002'] });
+    assert.deepEqual(await runMigrations(db.pool, { dirUrl: MIGRATIONS_DIR }), { baselined: true, applied: ['0002', '0003'] });
     assert.deepEqual(await runMigrations(db.pool, { dirUrl: MIGRATIONS_DIR }), { baselined: false, applied: [] });
-    assert.deepEqual(await recorded(db.pool), [{ version: '0001', baselined: true }, { version: '0002', baselined: false }]);
+    assert.deepEqual(await recorded(db.pool), [{ version: '0001', baselined: true }, { version: '0002', baselined: false }, { version: '0003', baselined: false }]);
 
     const { rows } = await db.pool.query(
-      `SELECT w.id::int, w.title, w.permlink, w.source_work_id, w.page_url_key, s.code
+      `SELECT w.id::int, w.title, w.permlink, w.source_work_id, w.page_url_key, s.code, w.publication_status
        FROM works w JOIN sources s ON s.id = w.source_id`,
     );
     assert.deepEqual(rows, [{
       id: 1, title: 'Wiegenlied', permlink: 'https://imslp.org/wiki/X', source_work_id: 'https://imslp.org/wiki/X',
-      page_url_key: 'https://imslp.org/wiki/X', code: 'imslp',
+      page_url_key: 'https://imslp.org/wiki/X', code: 'imslp', publication_status: 'published',
     }]);
     const runs = await db.pool.query('SELECT s.code FROM import_runs r JOIN sources s ON s.id = r.source_id');
     assert.deepEqual(runs.rows, [{ code: 'imslp' }]);

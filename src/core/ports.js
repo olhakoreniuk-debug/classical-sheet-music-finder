@@ -119,4 +119,64 @@
  * @property {() => Promise<Source[]>} listSources
  */
 
+// ---------- identity, sessions and access (ADR-0008) ----------
+
+/**
+ * @typedef {object} User
+ * @property {number} id
+ * @property {string} displayName
+ * @property {string | null} email      contact data from the provider, not an identifier
+ * @property {'user' | 'admin'} role
+ * @property {'active' | 'disabled' | 'deleted'} status
+ * @property {Date} createdAt
+ * @property {Date | null} lastLoginAt
+ */
+
+/**
+ * Accounts, sessions, sign-in transactions, rate limits and the audit log.
+ * Implemented by createPostgresIdentityRepository(pool). Secrets are passed in
+ * already hashed (32-byte SHA-256 Buffers); the repository never sees tokens.
+ * @typedef {object} IdentityRepository
+ * @property {(identity: { provider: string, subject: string, email: string | null, displayName: string }) => Promise<{ user: User, created: boolean }>} signInWithIdentity
+ *   finds the user by (provider, subject) or creates one with role `user`; updates email, last login
+ * @property {(userId: number) => Promise<User | null>} getUser
+ * @property {(provider: string, subject: string) => Promise<User | null>} findUserByIdentity
+ * @property {(options: { limit: number, offset: number }) => Promise<{ users: User[], total: number }>} listUsers
+ * @property {(session: { userId: number, tokenHash: Buffer, expiresAt: Date }) => Promise<{ id: number }>} createSession
+ * @property {(tokenHash: Buffer) => Promise<{ sessionId: number, expiresAt: Date, user: User } | null>} findActiveSession
+ *   only unrevoked, unexpired sessions of active users
+ * @property {(tokenHash: Buffer, reason: string) => Promise<boolean>} revokeSession
+ * @property {(userId: number, reason: string) => Promise<number>} revokeUserSessions
+ * @property {(userId: number, role: 'user' | 'admin') => Promise<User>} setUserRole
+ *   revokes the user's sessions; throws LastAdminError / UserNotFoundError
+ * @property {(userId: number, status: 'active' | 'disabled') => Promise<User>} setUserStatus
+ *   disabling revokes the user's sessions; throws LastAdminError / UserNotFoundError
+ * @property {(tx: { provider: string, stateHash: Buffer, nonce: string, codeVerifier: string, returnTo: string, expiresAt: Date }) => Promise<{ id: number }>} createLoginTransaction
+ * @property {(stateHash: Buffer) => Promise<{ provider: string, nonce: string, codeVerifier: string, returnTo: string } | null>} consumeLoginTransaction
+ *   single use: returns the transaction once, only if unexpired
+ * @property {(hit: { bucket: string, keyHash: Buffer, windowSeconds: number, limit: number }) => Promise<{ allowed: boolean, hits: number }>} hitRateLimit
+ * @property {(entry: { actorUserId: number | null, action: string, targetType?: string | null, targetId?: string | null, details?: object }) => Promise<void>} appendAudit
+ * @property {() => Promise<{ transactions: number, sessions: number, rateLimits: number }>} pruneExpired
+ */
+
+/**
+ * An external sign-in provider (ADR-0008, REQ: provider behind an adapter).
+ * Implemented by createGoogleIdentityProvider(); other providers implement the same shape.
+ * Provider tokens never leave the adapter.
+ * @typedef {object} IdentityProvider
+ * @property {string} id  stored as user_identities.provider, e.g. 'google'
+ * @property {() => Promise<{ authorizationUrl: URL, state: string, nonce: string, codeVerifier: string }>} beginLogin
+ *   creates fresh state, nonce and PKCE verifier and the URL to send the browser to
+ * @property {(input: { callbackQuery: URLSearchParams, state: string, nonce: string, codeVerifier: string })
+ *   => Promise<{ subject: string, email: string | null, emailVerified: boolean, displayName: string | null }>} completeLogin
+ *   exchanges the code and validates the ID token (issuer, audience, signature, expiry, nonce, state);
+ *   throws on any failure
+ */
+
+/**
+ * One-way hash of a secret (session token, state, IP) to a 32-byte Buffer.
+ * Provided by the composition root (node:crypto), so the core stays free of I/O libraries.
+ * @typedef {(secret: string) => Buffer} SecretHasher
+ */
+
 export {};

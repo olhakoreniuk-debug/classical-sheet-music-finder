@@ -8,6 +8,7 @@ import {
   WorkNotFoundError,
   WorkValidationError,
 } from '../core/errors.js';
+import { actorMiddleware, createAuthRouter, safeRequestPath } from './auth.js';
 import { fingerprint } from './idempotency.js';
 import { jsonBody, securityHeaders, validateQuery, writeGuard } from './middleware.js';
 import { HttpProblem, problems, sendProblem } from './problems.js';
@@ -34,8 +35,10 @@ function worksLink(query, offset) {
  * @param {ReturnType<typeof import('./idempotency.js').createIdempotencyStore>} deps.idempotency
  * @param {{ writesEnabled: boolean, allowedOrigins: string[] }} deps.config
  * @param {{ error: Function }} [deps.logger]
+ * @param {{ sessionDeps: object, identityProvider: object | null }} [deps.auth]
+ *   sessions and sign-in (ADR-0008); without it, every request is a guest and /auth/* is absent
  */
-export function createApp({ useCases, contract, idempotency, config, logger = console }) {
+export function createApp({ useCases, contract, idempotency, config, logger = console, auth = null }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('etag', false);
@@ -43,6 +46,11 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
   app.use(securityHeaders);
 
   const api = express.Router();
+  if (auth) {
+    // The actor (guest or signed-in user, with current role and status) for every API request.
+    api.use(actorMiddleware(auth.sessionDeps));
+    api.use('/auth', createAuthRouter({ ...auth, contract, config, logger }));
+  }
 
   // ---------- GET /works ----------
   api.get('/works', validateQuery(contract, 'listWorks'), async (_req, res) => {
@@ -133,7 +141,7 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
   // ---------- errors -> Problem Details ----------
   // eslint-disable-next-line no-unused-vars
   app.use((error, req, res, _next) => {
-    const instance = req.originalUrl;
+    const instance = safeRequestPath(req);
     if (error instanceof HttpProblem) return sendProblem(res, error, instance);
     if (error instanceof WorkNotFoundError) return sendProblem(res, problems.workNotFound(error.workId), instance);
     if (error instanceof DuplicatePageUrlError) return sendProblem(res, problems.duplicateWork(error.existingWorkId), instance);

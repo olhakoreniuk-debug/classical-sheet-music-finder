@@ -70,7 +70,8 @@ export async function createTestSchema({ migrate = true } = {}) {
 
     async truncateAll() {
       await pool.query(
-        `TRUNCATE ${quotedSchema}.works, ${quotedSchema}.composers, ${quotedSchema}.import_runs
+        `TRUNCATE ${['works', 'composers', 'import_runs', 'audit_log', 'sessions', 'oidc_login_transactions',
+          'auth_rate_limits', 'user_identities', 'users'].map((t) => `${quotedSchema}.${t}`).join(', ')}
          RESTART IDENTITY CASCADE`,
       );
     },

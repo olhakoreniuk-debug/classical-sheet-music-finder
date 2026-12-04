@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * List works
-         * @description Returns a page of works from all sources. All filters are optional and
+         * @description Returns a page of **published** works from all sources. Anyone may call
+         *     it; the response is the same for every role. All filters are optional and
          *     are combined with AND. Results are ordered by `sort`, with the work `id`
          *     as a tie-breaker so that pagination is stable. A filter that matches
          *     nothing (including an unknown `source` code) returns `200` with an empty
@@ -22,11 +23,18 @@ export interface paths {
         get: operations["listWorks"];
         put?: never;
         /**
-         * Add a work manually
-         * @description Adds a work that is not provided by an external source. The new work
-         *     belongs to the source `manual`. Works imported from external sources
-         *     cannot be created or changed through this API, and imports never
-         *     overwrite manually added works.
+         * Add a work directly (Admin)
+         * @description **Admin only** (ADR-0008). Adds a work that is not provided by an
+         *     external source and publishes it immediately. Registered Users propose
+         *     works through `POST /submissions` instead, which always requires Admin
+         *     approval. The new work belongs to the source `manual`. Works imported
+         *     from external sources cannot be created or changed through this API,
+         *     and imports never overwrite manually added works.
+         *
+         *     **Implementation status:** creation, validation, duplicates and
+         *     idempotency are implemented; the Admin session requirement (`401`,
+         *     `403 insufficient-role`) is planned. Until then the server protects
+         *     this operation with the local-development rules below.
          *
          *     **Duplicates:** if any work, from any source, already has the same
          *     `pageUrl`, the request fails with `409`.
@@ -63,7 +71,7 @@ export interface paths {
         };
         /**
          * Get one work
-         * @description Returns a single work by its identifier.
+         * @description Returns a single **published** work by its identifier. Anyone may call it; the response is the same for every role.
          */
         get: operations["getWork"];
         put?: never;
@@ -90,6 +98,601 @@ export interface paths {
          *     parameter is rejected with `400`.
          */
         get: operations["listSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/works/{workId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the published files of a work
+         * @description **Planned (ADR-0008).** Returns the metadata of the work's **published**
+         *     files (format, size, licence, attribution). Anyone may call it. It never
+         *     contains a download address or storage location; downloads use
+         *     `GET /files/{fileId}/download`.
+         */
+        get: operations["listWorkFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{fileId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a published file
+         * @description **Planned (ADR-0008).** Registered Users and Admins only. Redirects
+         *     (`303`) to a short-lived link (valid for 60 seconds) that downloads the
+         *     file as an attachment. Only published files can be downloaded; any
+         *     other file id answers `404`. The download is recorded in the audit log.
+         */
+        get: operations["downloadFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/google/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start Google sign-in
+         * @description **Planned (ADR-0008).** Creates a single-use sign-in transaction
+         *     (`state`, `nonce`, PKCE verifier; valid for 10 minutes), sets a
+         *     short-lived `__Host-csmf_oidc` cookie and redirects the browser to
+         *     Google. Opened by a normal link, not by `fetch`. Registration and
+         *     sign-in use the same flow; new accounts get the role `user`.
+         */
+        get: operations["startGoogleSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/google/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Google sign-in callback
+         * @description **Planned (ADR-0008).** Google redirects the browser here. The server
+         *     checks the transaction (`state`, expiry, single use), exchanges the code
+         *     with the PKCE verifier, verifies the ID token (signature, issuer,
+         *     audience, expiry, `nonce`, `email_verified`), identifies the user by
+         *     Google's `sub`, creates the session cookie `__Host-csmf_session` and
+         *     redirects to the stored `returnTo`.
+         *
+         *     Every outcome is a redirect: on any failure (cancelled consent, invalid
+         *     or reused `state`, invalid token, disabled account) the browser goes to
+         *     `/login?error=sign-in-failed` without details. **Exception to the
+         *     unknown-parameter rule:** additional parameters sent by Google (for
+         *     example `scope`, `authuser`, `prompt`, `hd`, `iss`) are ignored.
+         */
+        get: operations["completeGoogleSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who is signed in
+         * @description **Planned (ADR-0008).** Returns the signed-in user, or `user: null` for
+         *     a guest. For the user interface only; the server never relies on it to
+         *     authorize anything. Contains no tokens.
+         */
+        get: operations["getSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out
+         * @description **Planned (ADR-0008).** Revokes the current session and clears the
+         *     cookie. Answers `204` also when there is no session. Same-origin
+         *     requests only (CSRF protection).
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out everywhere
+         * @description **Planned (ADR-0008).** Revokes all sessions of the signed-in user.
+         */
+        post: operations["logoutAll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The own account
+         * @description **Planned (ADR-0008).** The signed-in user's account.
+         */
+        get: operations["getAccount"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete the own account
+         * @description **Planned (ADR-0008).** Revokes all sessions, withdraws pending
+         *     submissions (their quarantined files are deleted) and removes personal
+         *     data. Published catalogue records are kept, subject to privacy,
+         *     attribution and copyright obligations (pre-launch requirement P-2).
+         *     The last active Admin cannot delete their account (`409`).
+         */
+        delete: operations["deleteAccount"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the own display name
+         * @description **Planned (ADR-0008).** The only editable field is `displayName`.
+         */
+        patch: operations["updateAccount"];
+        trace?: never;
+    };
+    "/account/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The submissions dashboard
+         * @description **Planned (ADR-0008).** The signed-in user's submissions with their
+         *     status and the Admin's feedback, newest first. Contains no file
+         *     addresses, download links or storage locations: submitters cannot
+         *     preview or download their submitted files.
+         */
+        get: operations["listOwnSubmissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a work, a file or a change request
+         * @description **Planned (ADR-0008).** Proposes content for the shared catalogue. The
+         *     submission is always `pending` until an Admin approves it; nothing is
+         *     public before that.
+         *
+         *     - `kind: work`: a new work (stored as a pending work, not listed
+         *       publicly);
+         *     - `kind: file`: a file for an existing work (published or the user's
+         *       own pending work); the PDF is sent afterwards with
+         *       `PUT /submissions/{submissionId}/file`;
+         *     - `kind: change`: a change request for a published work; the published
+         *       record is unchanged until approval.
+         *
+         *     Same-origin `application/json` only. Rate-limited per user.
+         */
+        post: operations["createSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/submissions/{submissionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One own submission
+         * @description **Planned (ADR-0008).** Status, proposed data and feedback of one of the user's own submissions; other users' submissions answer `404`. No file access.
+         */
+        get: operations["getOwnSubmission"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct a pending submission
+         * @description **Planned (ADR-0008).** Replaces the proposed data of an own `pending`
+         *     submission. The revision number increases and the submission stays
+         *     `pending` for review. Not allowed in other states (`409`).
+         */
+        patch: operations["correctSubmission"];
+        trace?: never;
+    };
+    "/submissions/{submissionId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw a pending submission
+         * @description **Planned (ADR-0008).** Own `pending` submissions only. A withdrawn file is deleted from quarantine after 30 days.
+         */
+        post: operations["withdrawSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/submissions/{submissionId}/resubmit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resubmit a withdrawn submission
+         * @description **Planned (ADR-0008).** Own `withdrawn` submissions only (within 30 days, while a file is still kept); the submission becomes `pending` again. A rejected submission is not resubmitted; the user creates a new one.
+         */
+        post: operations["resubmitSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/submissions/{submissionId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send the PDF of a file submission
+         * @description **Planned (ADR-0008).** For own `pending` submissions of kind `file`.
+         *     The body is the raw PDF (`application/pdf`), at most 20 MB. The file
+         *     must start with `%PDF-`; encrypted PDFs and PDFs with JavaScript or
+         *     embedded files are rejected (`422`). Sending a file again replaces the
+         *     previous one and increases the revision. The file goes to private
+         *     quarantine for moderation and is scanned for malware; it is never
+         *     available to the submitter.
+         */
+        put: operations["uploadSubmissionFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The moderation queue
+         * @description **Planned (ADR-0008).** All submissions, filterable by status and kind; oldest pending first by default.
+         */
+        get: operations["listSubmissionsForModeration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/submissions/{submissionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One submission for moderation
+         * @description **Planned (ADR-0008).** Includes the submitter, the proposed data, the rights declaration and, for files, size, SHA-256 and malware-scan status.
+         */
+        get: operations["getSubmissionForModeration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/submissions/{submissionId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect a quarantined file
+         * @description **Planned (ADR-0008).** Redirects (`303`) to a 60-second link that
+         *     downloads the quarantined file as an attachment. Only for files whose
+         *     malware scan is `clean`; otherwise `409` (fail closed). Every
+         *     inspection is recorded.
+         */
+        get: operations["inspectSubmissionFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/submissions/{submissionId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve and publish a submission
+         * @description **Planned (ADR-0008).** Publishes a `pending` submission: a new work
+         *     becomes public, a change request is applied, a file is moved out of
+         *     quarantine and becomes downloadable by Registered Users. For files the
+         *     malware scan must be `clean` and a rights review must be included;
+         *     otherwise `409` or `422`.
+         */
+        post: operations["approveSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/submissions/{submissionId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a submission with feedback
+         * @description **Planned (ADR-0008).** Feedback is required and shown to the submitter. A rejected file is deleted from quarantine after 30 days.
+         */
+        post: operations["rejectSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/works/{workId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a manually added work
+         * @description **Planned (ADR-0008).** Admin edits of works from the source `manual`. Imported works cannot be edited through the API (`409`, ADR-0002); they can only be hidden.
+         */
+        patch: operations["updateWork"];
+        trace?: never;
+    };
+    "/admin/works/{workId}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hide or restore a work
+         * @description **Planned (ADR-0008).** Hidden works disappear from the public catalogue; works from any source can be hidden and restored.
+         */
+        put: operations["setWorkVisibility"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/files/{fileId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a published file down
+         * @description **Planned (ADR-0008).** The file is no longer listed or downloadable; existing download links expire within 60 seconds.
+         */
+        post: operations["withdrawFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List users
+         * @description **Planned (ADR-0008).**
+         */
+        get: operations["listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a user's role or status
+         * @description **Planned (ADR-0008).** Disabling a user revokes their sessions; a role
+         *     change rotates them. The last active Admin cannot be demoted or
+         *     disabled (`409`). Granting `admin` through the API is not possible
+         *     (ADR-0008: Admins are provisioned on the command line), so `role` only
+         *     accepts `user`.
+         */
+        patch: operations["updateUser"];
+        trace?: never;
+    };
+    "/admin/users/{userId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke all sessions of a user
+         * @description **Planned (ADR-0008).** Takes effect on the user's next request.
+         */
+        delete: operations["revokeUserSessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The audit log
+         * @description **Planned (ADR-0008).** Security-relevant events, newest first. Never contains tokens, cookies or signed links.
+         */
+        get: operations["listAuditLog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -274,6 +877,231 @@ export interface components {
             /** @description Present for validation problems; lists every invalid field. */
             errors?: components["schemas"]["FieldError"][];
         };
+        /**
+         * @description `user` (Registered User) or `admin`. A Guest has no session and therefore no role.
+         * @enum {string}
+         */
+        Role: "user" | "admin";
+        SessionUser: {
+            id: components["schemas"]["Id"];
+            displayName: string;
+            role: components["schemas"]["Role"];
+        };
+        SessionInfo: {
+            /** @description The signed-in user, or `null` for a guest. */
+            user: components["schemas"]["SessionUser"] | null;
+        };
+        Account: {
+            id: components["schemas"]["Id"];
+            displayName: string;
+            /**
+             * Format: email
+             * @description Contact address from Google; not an identifier and not editable here.
+             */
+            email: string | null;
+            role: components["schemas"]["Role"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastLoginAt: string | null;
+        };
+        AccountUpdate: {
+            displayName: string;
+        };
+        AdminUser: {
+            id: components["schemas"]["Id"];
+            displayName: string;
+            /** Format: email */
+            email: string | null;
+            role: components["schemas"]["Role"];
+            /** @enum {string} */
+            status: "active" | "disabled";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastLoginAt: string | null;
+        };
+        /** @description At least one property. `role` can only be set to `user` (demotion); Admins are granted on the command line. */
+        UserUpdate: {
+            /** @enum {string} */
+            role?: "user";
+            /** @enum {string} */
+            status?: "active" | "disabled";
+        };
+        UserPage: {
+            data: components["schemas"]["AdminUser"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description The licence of a file, as recorded with its evidence. */
+        LicenceReference: {
+            /** @description SPDX identifier (e.g. `CC0-1.0`) or `public-domain`. */
+            code: string;
+            name: string;
+        };
+        /** @description Public metadata of a published file. Never contains a download address or storage location. */
+        PublishedFile: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            format: "pdf";
+            sizeBytes: number;
+            licence: components["schemas"]["LicenceReference"];
+            /** @description Text that must be shown with the file, or `null`. */
+            attribution: string | null;
+            /** Format: date-time */
+            publishedAt: string;
+        };
+        PublishedFileList: {
+            data: components["schemas"]["PublishedFile"][];
+        };
+        /** @enum {string} */
+        SubmissionKind: "work" | "file" | "change";
+        /** @enum {string} */
+        SubmissionStatus: "pending" | "approved" | "rejected" | "withdrawn";
+        /** @description Proposed new values for a work; only the properties to change. Same rules as `CreateWorkRequest`. */
+        WorkChanges: {
+            title?: string;
+            composerName?: string | null;
+            catalogueNumber?: string | null;
+            /** Format: uri */
+            pageUrl?: string | null;
+        };
+        /** @description The submitter's statement about the rights in a file. Stored as evidence; it does not replace the Admin's rights review. */
+        RightsDeclaration: {
+            /** @description Licence of the edition (SPDX identifier, `public-domain`, or `own-work`). */
+            licenceCode: string;
+            /** @description Where the edition comes from (publisher, year, or "my own engraving"). */
+            editionSource: string;
+            /**
+             * @description Confirms that composition, lyrics and edition may be shared, or that the submitter owns the rights.
+             * @constant
+             */
+            confirmsRights: true;
+        };
+        WorkSubmissionRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "work";
+            work: components["schemas"]["CreateWorkRequest"];
+            comment?: components["schemas"]["SubmissionComment"];
+        };
+        FileSubmissionRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "file";
+            workId: components["schemas"]["Id"];
+            rights: components["schemas"]["RightsDeclaration"];
+            comment?: components["schemas"]["SubmissionComment"];
+        };
+        ChangeSubmissionRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "change";
+            workId: components["schemas"]["Id"];
+            changes: components["schemas"]["WorkChanges"];
+            comment?: components["schemas"]["SubmissionComment"];
+        };
+        /** @description Optional note for the Admin. */
+        SubmissionComment: string | null;
+        /** @description A new work, a file for a work, or a change request for a published work. */
+        SubmissionRequest: components["schemas"]["WorkSubmissionRequest"] | components["schemas"]["FileSubmissionRequest"] | components["schemas"]["ChangeSubmissionRequest"];
+        /** @description A submission as its submitter sees it (status and feedback; never file access). */
+        Submission: {
+            id: components["schemas"]["Id"];
+            kind: components["schemas"]["SubmissionKind"];
+            status: components["schemas"]["SubmissionStatus"];
+            /** @description Increases with every correction. */
+            revision: number;
+            /** @description The work concerned (for `kind: work`, the pending work created by the submission). */
+            workId: components["schemas"]["Id"] | null;
+            /** @description Title of the proposed or concerned work, for display. */
+            title: string;
+            /** @description For `kind: file`, whether the PDF has been received; `null` for other kinds. */
+            fileReceived: boolean | null;
+            /** @description The Admin's feedback, or `null`. */
+            feedback: string | null;
+            /** Format: date-time */
+            submittedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            decidedAt: string | null;
+        };
+        SubmissionPage: {
+            data: components["schemas"]["Submission"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description `clean` is required for inspection and approval; `error` blocks both (fail closed).
+         * @enum {string}
+         */
+        MalwareScanStatus: "pending" | "clean" | "infected" | "error";
+        /** @description A submission as an Admin sees it. */
+        AdminSubmission: {
+            submission: components["schemas"]["Submission"];
+            /** @description The submitter, or `null` if the account was deleted. */
+            submittedBy: components["schemas"]["SessionUser"] | null;
+            /** @description The proposed data (the original request body of the latest revision). */
+            proposal: components["schemas"]["SubmissionRequest"];
+            /** @description For file submissions, the received file; never a storage location. */
+            file: {
+                sizeBytes: number;
+                sha256: string;
+                scanStatus: components["schemas"]["MalwareScanStatus"];
+            } | null;
+        };
+        AdminSubmissionPage: {
+            data: components["schemas"]["AdminSubmission"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description The Admin's recorded rights review for a file (architecture §11), per country. */
+        RightsReview: {
+            /** @description ISO 3166-1 alpha-2 codes the review applies to. */
+            countries: string[];
+            /** @constant */
+            compositionCleared: true;
+            /**
+             * @description `true` also when the work has no lyrics.
+             * @constant
+             */
+            lyricsCleared: true;
+            /** @constant */
+            editionLicenceConfirmed: true;
+            attribution: string | null;
+            notes?: string | null;
+        };
+        ApprovalRequest: {
+            feedback?: string | null;
+            /** @description Required for file submissions. */
+            rightsReview?: components["schemas"]["RightsReview"];
+        };
+        RejectionRequest: {
+            feedback: string;
+        };
+        VisibilityRequest: {
+            /** @enum {string} */
+            visibility: "published" | "hidden";
+            reason?: string | null;
+        };
+        AuditEntry: {
+            id: components["schemas"]["Id"];
+            /** @description e.g. `auth.sign_in`, `submission.approve`, `file.download`, `user.disable`. */
+            action: string;
+            actor: components["schemas"]["SessionUser"] | null;
+            /** @description e.g. `submission:12`, `user:4`. */
+            target: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuditEntryPage: {
+            data: components["schemas"]["AuditEntry"][];
+            page: components["schemas"]["PageInfo"];
+        };
     };
     responses: {
         /** @description A query or path parameter is invalid, or a query parameter is not defined for this operation. */
@@ -320,10 +1148,99 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description No valid session. Sign in with Google first (`GET /auth/google/start`). */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://classical-sheet-music-finder.local/problems/authentication-required",
+                 *       "title": "Authentication required",
+                 *       "status": 401,
+                 *       "detail": "Sign in to use this operation.",
+                 *       "instance": "/api/v1/submissions"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The signed-in user's role does not allow this operation (e.g. a Registered User calling an Admin operation). */
+        InsufficientRole: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://classical-sheet-music-finder.local/problems/insufficient-role",
+                 *       "title": "Insufficient role",
+                 *       "status": 403,
+                 *       "detail": "This operation requires the role admin.",
+                 *       "instance": "/api/v1/admin/submissions"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description The operation is not allowed in the resource's current state, e.g.
+         *     correcting a submission that is not `pending`, inspecting or approving
+         *     a file whose malware scan is not `clean`, or demoting the last Admin.
+         */
+        StateConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://classical-sheet-music-finder.local/problems/invalid-state",
+                 *       "title": "Not allowed in the current state",
+                 *       "status": 409,
+                 *       "detail": "Only pending submissions can be corrected.",
+                 *       "instance": "/api/v1/submissions/12"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Too many requests from this client or user; try again later. */
+        TooManyRequests: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://classical-sheet-music-finder.local/problems/rate-limited",
+                 *       "title": "Too many requests",
+                 *       "status": 429,
+                 *       "detail": "Try again in 60 seconds.",
+                 *       "instance": "/api/v1/submissions"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Redirect to a link that is valid for 60 seconds and downloads the file as an attachment. Never cached. */
+        DownloadRedirect: {
+            headers: {
+                /** @description The short-lived download link. */
+                Location?: string;
+                "Cache-Control"?: "no-store";
+                "Referrer-Policy"?: "no-referrer";
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /**
          * @description The server does not allow this operation: writes are disabled in this
-         *     server's configuration, or the request does not come from the same
-         *     origin as the server.
+         *     server's configuration, the request does not come from the same
+         *     origin as the server, or (for operations with a required role) the
+         *     signed-in user's role is insufficient (`insufficient-role`).
          */
         Forbidden: {
             headers: {
@@ -499,9 +1416,26 @@ export interface components {
          * @example 0f8fad5b-d9cb-469f-a165-70867728950e
          */
         IdempotencyKey: string;
+        /** @description Identifier of a published file. */
+        FileId: components["schemas"]["Id"];
+        /** @description Identifier of a submission. */
+        SubmissionId: components["schemas"]["Id"];
+        /** @description Identifier of a user. */
+        UserId: components["schemas"]["Id"];
+        /** @description Relative path in this application to return to after sign-in. Must start with a single `/`; anything else is replaced by `/`. */
+        ReturnTo: string;
+        /** @description Only submissions in this status. */
+        SubmissionStatusFilter: components["schemas"]["SubmissionStatus"];
+        /** @description Only submissions of this kind. */
+        SubmissionKindFilter: components["schemas"]["SubmissionKind"];
     };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description Personal responses are never stored by shared caches. */
+        PrivateNoStore: "private, no-store";
+        /** @description Seconds to wait before trying again. */
+        RetryAfter: number;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -583,6 +1517,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
@@ -639,6 +1574,850 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listWorkFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the work.
+                 * @example 3
+                 */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published files of the work (possibly none). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedFileList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    downloadFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a published file. */
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            303: components["responses"]["DownloadRedirect"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    startGoogleSignIn: {
+        parameters: {
+            query?: {
+                /** @description Relative path in this application to return to after sign-in. Must start with a single `/`; anything else is replaced by `/`. */
+                returnTo?: components["parameters"]["ReturnTo"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to Google's authorization endpoint. */
+            302: {
+                headers: {
+                    /** @description Google's authorization URL with `state`, `nonce` and the PKCE challenge. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    completeGoogleSignIn: {
+        parameters: {
+            query?: {
+                /** @description The `state` value of the sign-in transaction. */
+                state?: string;
+                /** @description Authorization code from Google. */
+                code?: string;
+                /** @description Error code from Google, e.g. `access_denied`. */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed in (redirect to `returnTo`) or failed (redirect to `/login?error=sign-in-failed`). */
+            302: {
+                headers: {
+                    /** @description A relative path in this application. */
+                    Location?: string;
+                    /** @description The session cookie `__Host-csmf_session` on success. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current session. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    logoutAll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All sessions revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["StateConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listOwnSubmissions: {
+        parameters: {
+            query?: {
+                /** @description Only submissions in this status. */
+                status?: components["parameters"]["SubmissionStatusFilter"];
+                /** @description Maximum number of works in the page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Number of matching works to skip before the page starts. */
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the user's submissions. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionPage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description The submission was created. */
+            201: {
+                headers: {
+                    /** @description URL of the submission. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Submission"];
+                };
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getOwnSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The submission. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Submission"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    correctSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description The corrected submission. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Submission"];
+                };
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    withdrawSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The withdrawn submission. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Submission"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resubmitSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The resubmitted submission. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Submission"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    uploadSubmissionFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+            };
+        };
+        responses: {
+            /** @description The file was received. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Submission"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listSubmissionsForModeration: {
+        parameters: {
+            query?: {
+                /** @description Only submissions in this status. */
+                status?: components["parameters"]["SubmissionStatusFilter"];
+                /** @description Only submissions of this kind. */
+                kind?: components["parameters"]["SubmissionKindFilter"];
+                /** @description Maximum number of works in the page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Number of matching works to skip before the page starts. */
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of submissions. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSubmissionPage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSubmissionForModeration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The submission. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSubmission"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    inspectSubmissionFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            303: components["responses"]["DownloadRedirect"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    approveSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description The approved submission. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSubmission"];
+                };
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    rejectSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a submission. */
+                submissionId: components["parameters"]["SubmissionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionRequest"];
+            };
+        };
+        responses: {
+            /** @description The rejected submission. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSubmission"];
+                };
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the work.
+                 * @example 3
+                 */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkChanges"];
+            };
+        };
+        responses: {
+            /** @description The updated work. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Work"];
+                };
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setWorkVisibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the work.
+                 * @example 3
+                 */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisibilityRequest"];
+            };
+        };
+        responses: {
+            /** @description The visibility was changed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    withdrawFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a published file. */
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionRequest"];
+            };
+        };
+        responses: {
+            /** @description The file was withdrawn. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: {
+                /** @description Maximum number of works in the page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Number of matching works to skip before the page starts. */
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a user. */
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            400: components["responses"]["MalformedRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StateConflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    revokeUserSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a user. */
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sessions were revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAuditLog: {
+        parameters: {
+            query?: {
+                /** @description Maximum number of works in the page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Number of matching works to skip before the page starts. */
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of audit entries. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntryPage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["InsufficientRole"];
             500: components["responses"]["InternalError"];
         };
     };

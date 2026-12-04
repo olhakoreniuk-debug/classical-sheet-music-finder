@@ -503,6 +503,78 @@ mise exec -- npm run import -- --resume
   `npm run migrate`. Never edit an applied migration: the runner checks
   checksums and stops if one changed.
 
+## Google sign-in configuration (ADR-0008)
+
+Sign-in uses Google OpenID Connect (Authorization Code Flow with PKCE, `state`
+and `nonce`) through the `openid-client` library. Google tokens are validated
+on the server, including their signature, and are never stored, logged or sent
+to the browser. The HTTP routes and the sign-in button are added in later steps.
+
+1. Open <https://console.cloud.google.com/>, create or choose a project
+   (e.g. "Classical Sheet Music Finder").
+2. **Google Auth Platform → Branding** (older consoles: *OAuth consent
+   screen*): app name, support email, developer contact. User type
+   **External**; while the app is in *Testing*, add your Google account under
+   **Audience → Test users**. Scopes: `openid`, `email`, `profile` only (no
+   sensitive scopes, so no Google verification is needed).
+3. **Clients → Create client** (older: *Credentials → Create credentials →
+   OAuth client ID*): type **Web application**, name e.g. "Local development".
+   - **Authorized JavaScript origins:** none needed (the browser never talks
+     to Google from JavaScript).
+   - **Authorized redirect URIs:** exactly
+     `http://localhost:5173/api/v1/auth/google/callback`
+4. Copy the client ID and secret straight into `.env` with
+   `mise exec -- npm run auth:setup` (the secret is typed hidden and never
+   printed), then run `mise exec -- npm run auth:check`. Or set the values by
+   hand (see `.env.example`; never commit them):
+
+| Variable | Meaning |
+|---|---|
+| `GOOGLE_CLIENT_ID` | the OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | the OAuth client secret (server only) |
+| `OIDC_REDIRECT_URI` | the redirect URI registered in step 2 (`https` required except for `localhost`) |
+
+With all three empty, Google sign-in stays switched off (the sign-in routes
+answer `404`). Tests never contact Google; they use a local fake OpenID provider
+(`test/support/fakeOidcProvider.js`).
+
+**Sessions and local development.** After sign-in the API sets its own session
+cookie `__Host-csmf_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`,
+7 days); during sign-in a 10-minute `__Host-csmf_oidc` cookie binds the flow to
+the browser. Only hashes of these values are stored. The cookies are **always**
+`Secure`; there is no setting to weaken them. Browsers accept `Secure` cookies
+on `http://localhost`, so local development works without HTTPS, provided that:
+
+- you open the app at **`http://localhost:5173`** (the same host as the
+  registered redirect URI; cookies set for `localhost` are not sent to
+  `127.0.0.1`);
+- `.env` lists that origin in `API_ALLOWED_ORIGINS`
+  (`http://localhost:5173`), because sign-out and other state-changing
+  requests are accepted only from allowed origins (CSRF protection).
+
+**Manual test in Chrome** (until the sign-in button exists in the frontend):
+
+1. Start `mise exec -- npm run api` and, in `frontend/`, `mise exec -- npm run dev`.
+2. Open `http://localhost:5173/api/v1/auth/google/start?returnTo=/` and sign in
+   with a test user. You land on the home page.
+3. Open `http://localhost:5173/api/v1/auth/session`: it shows
+   `{"user":{"id":…,"displayName":…,"role":"user"}}`. Reload: still signed in.
+   DevTools → Application → Cookies shows `__Host-csmf_session` (HttpOnly,
+   Secure) and no Google token anywhere.
+4. Sign out from the DevTools console on a page of the app:
+   `await fetch('/api/v1/auth/logout', { method: 'POST' })` (status 204); the
+   session URL then shows `{"user":null}`.
+
+A failed sign-in redirects to `/login?error=sign-in-failed`; until the login
+page exists, the frontend shows its "page not found" view there.
+
+Grant the first admin after that person has signed in once:
+
+```powershell
+mise exec -- npm run user:grant-admin -- --google-sub <subject>   # or --user-id <id>
+mise exec -- npm run user:grant-admin -- --user-id <id> --revoke  # remove admin (never the last one)
+```
+
 ## Limitations and future work
 
 **Current limitations (what is implemented today):**

@@ -4,7 +4,7 @@
 // - src/adapters/ never import src/cli/.
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { join, relative, resolve, dirname } from 'node:path';
+import { join, relative, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
@@ -71,5 +71,13 @@ test('src/web imports only the core, itself, Node built-ins and its approved pac
       const allowed = layer === 'core' || layer === 'web' || (layer === null && (specifier.startsWith('node:') || packages.has(specifier)));
       assert.ok(allowed, `${relative(ROOT, file)} must not import "${specifier}"`);
     }
+  }
+});
+
+test('only src/adapters/google imports openid-client (the provider stays behind its adapter)', async () => {
+  for (const file of await jsFiles(SRC)) {
+    const usesOidc = (await importsOf(file)).includes('openid-client');
+    const inGoogleAdapter = relative(SRC, file).replaceAll(sep, '/').startsWith('adapters/google/');
+    if (usesOidc) assert.ok(inGoogleAdapter, `${relative(ROOT, file)} must not import openid-client`);
   }
 });

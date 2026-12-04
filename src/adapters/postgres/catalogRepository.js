@@ -26,8 +26,10 @@ const WORK_SELECT = `
   JOIN sources s ON s.id = w.source_id
   LEFT JOIN composers c ON c.id = w.composer_id`;
 
+// Public reads list published works only (openapi.yaml 2.0.0, ADR-0008).
 const FILTERS = `
-  WHERE ($1::text IS NULL OR w.title ILIKE '%' || $1 || '%' ESCAPE '\\')
+  WHERE w.publication_status = 'published'
+    AND ($1::text IS NULL OR w.title ILIKE '%' || $1 || '%' ESCAPE '\\')
     AND ($2::text IS NULL OR c.name ILIKE '%' || $2 || '%' ESCAPE '\\')
     AND ($3::boolean IS NULL OR (w.catalogue_number IS NOT NULL) = $3)
     AND ($4::text IS NULL OR s.code = $4)`;
@@ -91,7 +93,7 @@ export function createPostgresWorkQueries(pool) {
     },
 
     async getWork(workId) {
-      const { rows } = await pool.query(`${WORK_SELECT} WHERE w.id = $1`, [workId]);
+      const { rows } = await pool.query(`${WORK_SELECT} WHERE w.id = $1 AND w.publication_status = 'published'`, [workId]);
       return rows.length === 0 ? null : toWork(rows[0]);
     },
   };

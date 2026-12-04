@@ -75,3 +75,34 @@ export class WorkValidationError extends Error {
     this.errors = errors;
   }
 }
+
+// ---------- identity and access (ADR-0008) ----------
+
+// No user with this id exists. HTTP adapter: 404.
+export class UserNotFoundError extends Error {
+  constructor(userId) {
+    super(`There is no user with id ${userId}.`);
+    this.name = 'UserNotFoundError';
+    this.userId = userId;
+  }
+}
+
+// The change would leave no active admin (ADR-0008). HTTP adapter: 409 invalid-state.
+export class LastAdminError extends Error {
+  constructor() {
+    super('The last active admin cannot be demoted, disabled or deleted.');
+    this.name = 'LastAdminError';
+  }
+}
+
+// Sign-in failed (ADR-0008). `reason` is an internal code for server logs only
+// (e.g. 'state_mismatch', 'transaction_not_found', 'token_rejected',
+// 'email_not_verified', 'account_disabled'); clients always get the same
+// generic outcome. Never contains tokens, codes or secrets.
+export class SignInFailedError extends Error {
+  constructor(reason) {
+    super('Sign-in failed.');
+    this.name = 'SignInFailedError';
+    this.reason = reason;
+  }
+}
