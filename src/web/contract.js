@@ -95,6 +95,7 @@ export async function loadContract(contractUrl) {
   const queryValidators = {
     listWorks: coercingAjv.compile(querySchema(['Query', 'ComposerFilter', 'HasCatalogueNumber', 'SourceFilter', 'Sort', 'Limit', 'Offset'])),
     startGoogleSignIn: coercingAjv.compile(querySchema(['ReturnTo'])),
+    searchCatalogues: coercingAjv.compile({ ...querySchema(['SearchQuery', 'SearchSources', 'SearchLimit', 'SearchPage']), required: ['q'] }),
     none: coercingAjv.compile(querySchema([])),
   };
   const workIdValidator = coercingAjv.compile({

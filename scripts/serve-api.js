@@ -23,6 +23,9 @@ import { createWork } from '../src/core/catalog/createWork.js';
 import { getWork } from '../src/core/catalog/getWork.js';
 import { listSources } from '../src/core/catalog/listSources.js';
 import { listWorks } from '../src/core/catalog/listWorks.js';
+import { searchCatalogues } from '../src/core/search/searchCatalogues.js';
+import { createImslpSearch } from '../src/adapters/imslp/imslpSearch.js';
+import { createLiederCatalog } from '../src/adapters/openscore/liederCatalog.js';
 import { readApiConfig } from '../src/web/apiConfig.js';
 import { loadContract } from '../src/web/contract.js';
 import { createApp } from '../src/web/createApp.js';
@@ -36,12 +39,18 @@ const ports = {
   workCommands: createPostgresWorkCommands(pool),
   sourceQueries: createPostgresSourceQueries(pool),
 };
+// Live external catalogues for discovery search (read-only; nothing is imported).
+const externalSources = [createImslpSearch(), createLiederCatalog()];
 const app = createApp({
   useCases: {
     listWorks: (criteria) => listWorks(ports, criteria),
     getWork: (workId) => getWork(ports, workId),
     createWork: (input) => createWork(ports, input),
     listSources: () => listSources(ports),
+    searchCatalogues: (criteria) => searchCatalogues(
+      { listLocalWorks: (c) => listWorks(ports, c), externalSources, logger: console },
+      criteria,
+    ),
   },
   contract: await loadContract(new URL('../openapi.yaml', import.meta.url)),
   idempotency: createIdempotencyStore(),

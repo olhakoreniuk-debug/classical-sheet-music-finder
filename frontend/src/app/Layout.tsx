@@ -61,6 +61,11 @@ export function Layout() {
                 </NavLink>
               </li>
               <li>
+                <NavLink to={paths.discover} className={navClass}>
+                  Discover
+                </NavLink>
+              </li>
+              <li>
                 <NavLink to={paths.newWork} className={navClass}>
                   <span>
                     Add <span className={styles.navLong}>a work</span>

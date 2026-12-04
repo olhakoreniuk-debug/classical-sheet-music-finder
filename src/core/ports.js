@@ -179,4 +179,25 @@
  * @typedef {(secret: string) => Buffer} SecretHasher
  */
 
+/**
+ * A live external catalogue (IMSLP, OpenScore Lieder) used for discovery search.
+ * Implementations live in src/adapters/<source>/; they never write to the database.
+ * Throw SourceBusyError (core/search) to decline a request for rate-limit reasons.
+ * @typedef {object} ExternalCatalogSearch
+ * @property {string} code    'imslp' | 'openscore-lieder'
+ * @property {string} name    human-readable source name
+ * @property {(request: { q: string, limit: number, offset: number, signal: AbortSignal })
+ *   => Promise<{ items: ExternalSearchItem[], hasMore: boolean }>} search
+ *
+ * @typedef {object} ExternalSearchItem
+ * @property {string} title
+ * @property {string | null} composer           'Surname, Given names' when known
+ * @property {string | null} catalogueNumber
+ * @property {string | null} pageUrl            the work's page at the source
+ * @property {string | null} licence
+ * @property {string | null} attribution
+ * @property {{ format: string, kind: 'pdf'|'notation'|'audio'|'other', url: string }[]} files
+ * @property {boolean} filesListed              false when files are only listed on pageUrl
+ */
+
 export {};

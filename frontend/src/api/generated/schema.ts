@@ -106,6 +106,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the local catalogue and external catalogues
+         * @description Federated discovery search. Searches the local catalogue and, live, the
+         *     external catalogues IMSLP and OpenScore Lieder, including works that
+         *     were never imported. Nothing is imported or stored as a side effect.
+         *
+         *     - Each source returns at most `limit` results for the requested `page`;
+         *       `sources[].hasMore` tells whether that source has another page.
+         *     - Results are normalized to one shape and keep their original source,
+         *       page URL, licence and attribution.
+         *     - A result found in several sources appears once; the other sources are
+         *       listed in `alsoAt` (only when the match is reliable: the same IMSLP page,
+         *       or the same normalized title and composer).
+         *     - An external source that fails, is too slow or is rate-limited does not
+         *       fail the request: its `sources[].status` says what happened.
+         */
+        get: operations["searchCatalogues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/works/{workId}/files": {
         parameters: {
             query?: never;
@@ -728,6 +760,72 @@ export interface components {
              * @example IMSLP
              */
             name: string;
+        };
+        /**
+         * @description `local` is this catalogue (Neon); the others are searched live.
+         * @enum {string}
+         */
+        SearchSourceCode: "local" | "imslp" | "openscore-lieder";
+        /** @description A score file published by the source. Links point to the source; nothing is converted or re-hosted. */
+        ScoreFile: {
+            /**
+             * @description `mxl` is compressed MusicXML; `mscz`/`mscx` are MuseScore files.
+             * @enum {string}
+             */
+            format: "pdf" | "mxl" | "musicxml" | "mscz" | "mscx" | "midi" | "other";
+            /**
+             * @description `pdf` is a printable image of the score; `notation` is editable notation.
+             * @enum {string}
+             */
+            kind: "pdf" | "notation" | "audio" | "other";
+            /** Format: uri */
+            url: string;
+        };
+        /** @description Another source where the same work was found. */
+        SearchResultLocation: {
+            source: components["schemas"]["SearchSourceCode"];
+            /** Format: uri */
+            pageUrl: string | null;
+            /** @description Local work id when `source` is `local`. */
+            workId: number | null;
+        };
+        SearchResult: {
+            source: components["schemas"]["SearchSourceCode"];
+            title: string;
+            /** @description As `Surname, Given names` when the source provides it. */
+            composer: string | null;
+            catalogueNumber: string | null;
+            /**
+             * Format: uri
+             * @description The work's page at the original source.
+             */
+            pageUrl: string | null;
+            /** @description Local work id (only for `local` results); use `GET /works/{workId}`. */
+            workId: number | null;
+            licence: string | null;
+            attribution: string | null;
+            files: components["schemas"]["ScoreFile"][];
+            /** @description `false` when the source lists its files only on `pageUrl` (IMSLP: mostly PDF, licence per file). */
+            filesListed: boolean;
+            alsoAt: components["schemas"]["SearchResultLocation"][];
+        };
+        SearchSourceStatus: {
+            source: components["schemas"]["SearchSourceCode"];
+            name: string;
+            /**
+             * @description `busy`: not queried to respect the source's rate limit; try again shortly.
+             * @enum {string}
+             */
+            status: "ok" | "timeout" | "unavailable" | "busy" | "skipped";
+            returned: number;
+            hasMore: boolean;
+        };
+        SearchResponse: {
+            query: string;
+            page: number;
+            limit: number;
+            results: components["schemas"]["SearchResult"][];
+            sources: components["schemas"]["SearchSourceStatus"][];
         };
         /** @description A source of works. */
         Source: {
@@ -1407,6 +1505,20 @@ export interface components {
         /** @description Number of matching works to skip before the page starts. */
         Offset: number;
         /**
+         * @description Words to search for in titles, composers (and, for OpenScore Lieder, collection and lyricist).
+         * @example erlkönig
+         */
+        SearchQuery: string;
+        /**
+         * @description Comma-separated sources to search. Default all.
+         * @example local,openscore-lieder
+         */
+        SearchSources: string;
+        /** @description Maximum number of results per source. */
+        SearchLimit: number;
+        /** @description Page number, applied to every source (offset = (page - 1) × limit). */
+        SearchPage: number;
+        /**
          * @description Identifier of the work.
          * @example 3
          */
@@ -1422,7 +1534,7 @@ export interface components {
         SubmissionId: components["schemas"]["Id"];
         /** @description Identifier of a user. */
         UserId: components["schemas"]["Id"];
-        /** @description Relative path in this application to return to after sign-in. Must start with a single `/`; anything else is replaced by `/`. */
+        /** @description Relative path in this application to return to after sign-in (default `/`). Must start with a single `/` (not `//` or `/\`); other values are rejected with `400`. */
         ReturnTo: string;
         /** @description Only submissions in this status. */
         SubmissionStatusFilter: components["schemas"]["SubmissionStatus"];
@@ -1577,6 +1689,43 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    searchCatalogues: {
+        parameters: {
+            query: {
+                /**
+                 * @description Words to search for in titles, composers (and, for OpenScore Lieder, collection and lyricist).
+                 * @example erlkönig
+                 */
+                q: components["parameters"]["SearchQuery"];
+                /**
+                 * @description Comma-separated sources to search. Default all.
+                 * @example local,openscore-lieder
+                 */
+                sources?: components["parameters"]["SearchSources"];
+                /** @description Maximum number of results per source. */
+                limit?: components["parameters"]["SearchLimit"];
+                /** @description Page number, applied to every source (offset = (page - 1) × limit). */
+                page?: components["parameters"]["SearchPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Combined results and the status of every searched source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listWorkFiles: {
         parameters: {
             query?: never;
@@ -1629,7 +1778,7 @@ export interface operations {
     startGoogleSignIn: {
         parameters: {
             query?: {
-                /** @description Relative path in this application to return to after sign-in. Must start with a single `/`; anything else is replaced by `/`. */
+                /** @description Relative path in this application to return to after sign-in (default `/`). Must start with a single `/` (not `//` or `/\`); other values are rejected with `400`. */
                 returnTo?: components["parameters"]["ReturnTo"];
             };
             header?: never;

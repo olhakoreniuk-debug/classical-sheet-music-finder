@@ -13,6 +13,12 @@ export type SourceList = Schemas['SourceList'];
 export type CreateWorkRequest = Schemas['CreateWorkRequest'];
 export type Problem = Schemas['Problem'];
 export type FieldError = Schemas['FieldError'];
+export type SearchResponse = Schemas['SearchResponse'];
+export type SearchResult = Schemas['SearchResult'];
+export type ScoreFile = Schemas['ScoreFile'];
+export type SearchSourceCode = Schemas['SearchSourceCode'];
+export type SearchSourceStatus = Schemas['SearchSourceStatus'];
+export type SearchCataloguesQuery = operations['searchCatalogues']['parameters']['query'];
 
 export type ListWorksQuery = NonNullable<operations['listWorks']['parameters']['query']>;
 export type WorkSort = NonNullable<ListWorksQuery['sort']>;

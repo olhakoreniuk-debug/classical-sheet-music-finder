@@ -30,7 +30,7 @@ function worksLink(query, offset) {
 
 /**
  * @param {object} deps
- * @param {{ listWorks: Function, getWork: Function, createWork: Function, listSources: Function }} deps.useCases
+ * @param {{ listWorks: Function, getWork: Function, createWork: Function, listSources: Function, searchCatalogues?: Function }} deps.useCases
  *   core use cases with their ports already bound
  * @param {Awaited<ReturnType<typeof import('./contract.js').loadContract>>} deps.contract
  * @param {ReturnType<typeof import('./idempotency.js').createIdempotencyStore>} deps.idempotency
@@ -136,8 +136,17 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
     res.json({ data: (await useCases.listSources()).map(toApiSource) });
   });
 
+  // ---------- GET /search (federated discovery; nothing is imported) ----------
+  if (useCases.searchCatalogues) {
+    api.get('/search', validateQuery(contract, 'searchCatalogues'), async (_req, res) => {
+      const { q, sources, limit, page } = res.locals.query;
+      res.set('Cache-Control', 'no-store');
+      res.json(await useCases.searchCatalogues({ q, sources: sources?.split(','), limit, page }));
+    });
+  }
+
   // Known paths with an unsupported method, then unknown paths.
-  api.all(['/works', '/works/:workId', '/sources'], () => {
+  api.all(['/works', '/works/:workId', '/sources', '/search'], () => {
     throw problems.methodNotAllowed();
   });
   api.use(() => {

@@ -157,9 +157,16 @@ export function WorkCataloguePage() {
               }
               action={
                 hasActiveFilters(filters) ? (
-                  <button type="button" className={controls.secondary} onClick={clearFilters}>
-                    Clear all filters
-                  </button>
+                  <>
+                    <button type="button" className={controls.secondary} onClick={clearFilters}>
+                      Clear all filters
+                    </button>
+                    {(filters.q.trim() || filters.composer.trim()) && (
+                      <Link to={`${paths.discover}?${new URLSearchParams({ q: `${filters.q} ${filters.composer}`.trim() })}`}>
+                        Search IMSLP and OpenScore Lieder
+                      </Link>
+                    )}
+                  </>
                 ) : (
                   <Link to={paths.newWork}>Add the first work</Link>
                 )

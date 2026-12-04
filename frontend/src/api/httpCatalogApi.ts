@@ -1,7 +1,7 @@
 // CatalogApi implementation that calls the REST API described in openapi.yaml.
 import { ApiError, isAbortError, isProblem } from './apiError';
 import type { CatalogApi, CreateWorkOptions, RequestOptions } from './catalogApi';
-import type { CreateWorkRequest, ListWorksQuery, Problem, SourceList, Work, WorkPage } from './types';
+import type { CreateWorkRequest, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, SourceList, Work, WorkPage } from './types';
 
 type FetchFn = typeof fetch;
 
@@ -83,6 +83,10 @@ export function createHttpCatalogApi(config: HttpCatalogApiConfig = {}): Catalog
 
     listSources(options?: RequestOptions) {
       return request<SourceList>('/sources', { method: 'GET', ...withSignal(options) });
+    },
+
+    searchCatalogues(query: SearchCataloguesQuery, options?: RequestOptions) {
+      return request<SearchResponse>(`/search${toQueryString(query)}`, { method: 'GET', ...withSignal(options) });
     },
   };
 }

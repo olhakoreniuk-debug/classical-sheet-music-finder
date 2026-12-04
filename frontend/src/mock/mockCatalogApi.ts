@@ -5,7 +5,9 @@
 import { ApiError } from '../api/apiError';
 import type { CatalogApi, CreateWorkOptions, RequestOptions } from '../api/catalogApi';
 import { toQueryString } from '../api/httpCatalogApi';
-import type { Composer, CreateWorkRequest, ListWorksQuery, Problem, Source, SourceList, Work, WorkPage, WorkSort } from '../api/types';
+import type {
+  Composer, CreateWorkRequest, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, Source, SourceList, Work, WorkPage, WorkSort,
+} from '../api/types';
 import { demoSources, demoWorks } from './demoData';
 import { comparableUrl, validateCreateWork } from './mockValidation';
 
@@ -178,6 +180,28 @@ export function createMockCatalogApi(config: MockCatalogApiConfig = {}): Catalog
     async listSources(options?: RequestOptions): Promise<SourceList> {
       await delay(Math.min(delayMs, 150), options?.signal);
       return { data: [...sources].sort((a, b) => collator.compare(a.name, b.name)) };
+    },
+
+    // Demo mode searches only the demonstration works; external catalogues are not called.
+    async searchCatalogues(query: SearchCataloguesQuery, options?: RequestOptions): Promise<SearchResponse> {
+      await delay(delayMs, options?.signal);
+      const limit = query.limit ?? 10;
+      const page = query.page ?? 1;
+      const found = listWorksSync({ q: query.q, limit, offset: (page - 1) * limit });
+      return {
+        query: query.q,
+        page,
+        limit,
+        results: found.data.map((w) => ({
+          source: 'local' as const, title: w.title, composer: w.composer?.name ?? null, catalogueNumber: w.catalogueNumber,
+          pageUrl: w.pageUrl, workId: w.id, licence: null, attribution: w.attribution, files: [], filesListed: false, alsoAt: [],
+        })),
+        sources: [
+          { source: 'local', name: 'This catalogue', status: 'ok', returned: found.data.length, hasMore: found.page.offset + found.data.length < found.page.total },
+          { source: 'imslp', name: 'IMSLP', status: 'skipped', returned: 0, hasMore: false },
+          { source: 'openscore-lieder', name: 'OpenScore Lieder', status: 'skipped', returned: 0, hasMore: false },
+        ],
+      };
     },
   };
 }

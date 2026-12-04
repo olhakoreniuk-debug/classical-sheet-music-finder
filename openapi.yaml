@@ -340,6 +340,46 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /search:
+    get:
+      operationId: searchCatalogues
+      x-implementation-status: implemented
+      x-required-role: guest
+      summary: Search the local catalogue and external catalogues
+      description: |
+        Federated discovery search. Searches the local catalogue and, live, the
+        external catalogues IMSLP and OpenScore Lieder, including works that
+        were never imported. Nothing is imported or stored as a side effect.
+
+        - Each source returns at most `limit` results for the requested `page`;
+          `sources[].hasMore` tells whether that source has another page.
+        - Results are normalized to one shape and keep their original source,
+          page URL, licence and attribution.
+        - A result found in several sources appears once; the other sources are
+          listed in `alsoAt` (only when the match is reliable: the same IMSLP page,
+          or the same normalized title and composer).
+        - An external source that fails, is too slow or is rate-limited does not
+          fail the request: its `sources[].status` says what happened.
+      tags:
+        - Works
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/SearchSources'
+        - $ref: '#/components/parameters/SearchLimit'
+        - $ref: '#/components/parameters/SearchPage'
+      responses:
+        '200':
+          description: Combined results and the status of every searched source.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /works/{workId}/files:
     get:
       operationId: listWorkFiles
@@ -1486,6 +1526,46 @@ components:
         minimum: 0
         maximum: 2147483647
         default: 0
+    SearchQuery:
+      name: q
+      in: query
+      description: Words to search for in titles, composers (and, for OpenScore Lieder, collection and lyricist).
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+      example: erlkönig
+    SearchSources:
+      name: sources
+      in: query
+      description: Comma-separated sources to search. Default all.
+      required: false
+      schema:
+        type: string
+        pattern: '^(local|imslp|openscore-lieder)(,(local|imslp|openscore-lieder))*$'
+        default: local,imslp,openscore-lieder
+      example: local,openscore-lieder
+    SearchLimit:
+      name: limit
+      in: query
+      description: Maximum number of results per source.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 10
+    SearchPage:
+      name: page
+      in: query
+      description: Page number, applied to every source (offset = (page - 1) × limit).
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 1
     WorkId:
       name: workId
       in: path
@@ -1591,6 +1671,118 @@ components:
             - IMSLP
       additionalProperties: false
 
+    SearchSourceCode:
+      type: string
+      enum:
+        - local
+        - imslp
+        - openscore-lieder
+      description: '`local` is this catalogue (Neon); the others are searched live.'
+    ScoreFile:
+      type: object
+      description: A score file published by the source. Links point to the source; nothing is converted or re-hosted.
+      required: [format, kind, url]
+      additionalProperties: false
+      properties:
+        format:
+          type: string
+          enum: [pdf, mxl, musicxml, mscz, mscx, midi, other]
+          description: '`mxl` is compressed MusicXML; `mscz`/`mscx` are MuseScore files.'
+        kind:
+          type: string
+          enum: [pdf, notation, audio, other]
+          description: '`pdf` is a printable image of the score; `notation` is editable notation.'
+        url:
+          type: string
+          format: uri
+    SearchResultLocation:
+      type: object
+      description: Another source where the same work was found.
+      required: [source, pageUrl, workId]
+      additionalProperties: false
+      properties:
+        source:
+          $ref: '#/components/schemas/SearchSourceCode'
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+        workId:
+          type: ['integer', 'null']
+          description: Local work id when `source` is `local`.
+    SearchResult:
+      type: object
+      required: [source, title, composer, catalogueNumber, pageUrl, workId, licence, attribution, files, filesListed, alsoAt]
+      additionalProperties: false
+      properties:
+        source:
+          $ref: '#/components/schemas/SearchSourceCode'
+        title:
+          type: string
+          minLength: 1
+        composer:
+          type: ['string', 'null']
+          description: As `Surname, Given names` when the source provides it.
+        catalogueNumber:
+          type: ['string', 'null']
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+          description: The work's page at the original source.
+        workId:
+          type: ['integer', 'null']
+          description: Local work id (only for `local` results); use `GET /works/{workId}`.
+        licence:
+          type: ['string', 'null']
+        attribution:
+          type: ['string', 'null']
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreFile'
+        filesListed:
+          type: boolean
+          description: '`false` when the source lists its files only on `pageUrl` (IMSLP: mostly PDF, licence per file).'
+        alsoAt:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResultLocation'
+    SearchSourceStatus:
+      type: object
+      required: [source, name, status, returned, hasMore]
+      additionalProperties: false
+      properties:
+        source:
+          $ref: '#/components/schemas/SearchSourceCode'
+        name:
+          type: string
+        status:
+          type: string
+          enum: [ok, timeout, unavailable, busy, skipped]
+          description: '`busy`: not queried to respect the source''s rate limit; try again shortly.'
+        returned:
+          type: integer
+          minimum: 0
+        hasMore:
+          type: boolean
+    SearchResponse:
+      type: object
+      required: [query, page, limit, results, sources]
+      additionalProperties: false
+      properties:
+        query:
+          type: string
+        page:
+          type: integer
+        limit:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResult'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchSourceStatus'
     Source:
       type: object
       description: A source of works.
