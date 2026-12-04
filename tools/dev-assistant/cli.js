@@ -31,7 +31,8 @@ export function createContext(env = process.env) {
     loadContract: () => loadContract(contractUrl),
     readContractDocument: async () => parse(await readFile(contractUrl, 'utf8')),
     probeRoutes: () => probeRoutes(contractUrl),
-    createSource: (code) => SOURCE_CHECKS[code].create(),
+    env,
+    createSource: (code) => SOURCE_CHECKS[code].create(env),
     loadMigrations: () => loadMigrations(new URL('db/migrations/', `file:///${ROOT.replace(/\\/g, '/')}`)),
     openDb: async () => {
       const pool = createPool(resolveDbConfig(env, 'pooled'), { max: 1, connectionTimeoutMillis: 8000 });

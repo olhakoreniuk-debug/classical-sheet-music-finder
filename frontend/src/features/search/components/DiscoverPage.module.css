@@ -343,3 +343,8 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.access {
+  margin: 0;
+  font-weight: 600;
+}

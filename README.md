@@ -575,6 +575,44 @@ mise exec -- npm run user:grant-admin -- --google-sub <subject>   # or --user-id
 mise exec -- npm run user:grant-admin -- --user-id <id> --revoke  # remove admin (never the last one)
 ```
 
+## Europeana (third external source)
+
+[Europeana](https://www.europeana.eu) aggregates the collections of European libraries, archives and museums. Through the official [Search API](https://europeana.atlassian.net/wiki/spaces/EF/pages/2385739812/Search) (`GET https://api.europeana.eu/record/v2/search.json`, docs: <https://api.europeana.eu/en>) the Discover search and 007 Georgio find **digitised and catalogued music scores and manuscripts**, for example nineteenth-century complete-works editions and eighteenth-century opera manuscripts. Nothing is imported: results are searched live, like IMSLP and OpenScore Lieder (`src/adapters/europeana/europeanaSearch.js`).
+
+**Configuration (server side only).** Set `EUROPEANA_API_KEY` in the server environment (Railway variables, or `.env` locally). It is sent only in the documented `X-Api-Key` header, never in a URL, log, error or result, and never reaches the browser. Request a free personal key at <https://www.europeana.eu/account/api-keys>. Without a key the source reports **not configured** and the other sources keep working.
+
+**Search strategy.** Europeana holds every kind of heritage object, so the adapter (verified against live responses, 05/12/2026):
+
+1. asks only for notation: `qf=what:("notated music" OR "musical score" OR "sheet music" OR score OR partitur OR partitura OR noten …)` with `profile=rich`;
+2. keeps an item only if its own document type (`dcTypeLangAware`) is notation and its `type` is `TEXT` or `IMAGE`, so recordings, costumes, programmes and articles are dropped, even when they have a PDF;
+3. removes Solr syntax from user text, limits the rows (at most 50) and caches results for 10 minutes.
+
+It does not retry without the composer: "Vivaldi Bajazet" may otherwise return another composer's *Bajazet*.
+
+**Records versus downloadable scores.** Each result says honestly what can be opened:
+
+| Label | Meaning |
+|---|---|
+| Download PDF | Europeana reports the item's media type as `application/pdf` (confirmed with a second, `MIME_TYPE:application/pdf`-filtered request). A `.pdf` ending alone is never trusted, and URLs are never constructed. |
+| View digital score | A digitised copy exists (`edmIsShownBy`); it is viewed at the holding institution (`edmIsShownAt`). |
+| View at source | Only the institution's own catalogue page; digital notation is not confirmed. |
+| View archival record | Only the Europeana record; no digital notation is available online. |
+
+The institution (`dataProvider`), aggregator, rights statement (`rights`, labelled, e.g. "CC BY-NC-SA" or "No Copyright, non-commercial use only") and date are shown with each result. Record pages are built from the stable Europeana `id` (`https://www.europeana.eu/item/{id}`), because the API's `link` and `guid` fields contain the API key.
+
+**Metadata limitations.** Europeana lists creators **without roles** (composer, librettist, arranger and editor are mixed), so results show "Creators (roles not stated)" and never name a composer. Some institution links are dead or block automated requests; links are not checked at search time. Coverage of individual arias is thin (for example "Sposa son disprezzata" has no notation record). Europeana also aggregates IMSLP: such copies are merged into the IMSLP result (shown as "also at Europeana").
+
+**Errors and limits.** HTTP 401/403 (invalid key) → source "unavailable" (authentication); HTTP 429 → "busy" (rate limit; Europeana's fair-use policy, no published numbers); 5xx, timeouts (10 s) and malformed JSON → "unavailable". A Europeana failure never affects the other sources.
+
+**Testing and verification.**
+
+```powershell
+mise exec -- npm test                                          # includes test/europeana.test.js (no key, no network)
+mise exec -- npm run agent:dev -- --task integrations          # live: checks all sources; reports "not configured" without a key
+```
+
+After deployment, open Discover, search for "Purcell Dido and Aeneas" and check that Europeana results appear with an institution, rights and an access label. On the server, `npm run agent:dev -- --task integrations` diagnoses authentication (401/403), rate limiting (429) and outages specifically for Europeana.
+
 ## Limitations and future work
 
 **Current limitations (what is implemented today):**

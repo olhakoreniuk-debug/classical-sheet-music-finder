@@ -36,7 +36,7 @@ const MATCH: Record<GeorgioResult['matchType'], string> = {
   work: 'Matching work', part: 'Contains the requested piece', mention: 'Mentioned in the source notes',
   'search-hit': 'Catalogue search hit', 'search-hit-without-details': 'Catalogue search hit',
 };
-const SOURCE: Record<string, string> = { local: 'This catalogue', imslp: 'IMSLP', 'openscore-lieder': 'OpenScore Lieder' };
+const SOURCE: Record<string, string> = { local: 'This catalogue', imslp: 'IMSLP', 'openscore-lieder': 'OpenScore Lieder', europeana: 'Europeana' };
 const EXAMPLES = [
   'A dramatic Italian Baroque aria for lyric soprano, with free sheet music',
   'Where does the aria “Sposa son disprezzata” come from?',
@@ -83,12 +83,13 @@ function Looking({ response }: { response: GeorgioChatResponse }) {
 /** A compact result for the chat; the full record folds out under "Details". */
 function ChatResult({ result, n }: { result: GeorgioResult; n: number }) {
   const part = result.matchedParts[0];
-  const facts = [result.catalogueNumber, result.details?.period && readable(result.details.period), result.details?.language].filter(Boolean);
+  const facts = [result.catalogueNumber, result.details?.period && readable(result.details.period), result.details?.language, result.institution, result.documentType, result.date].filter(Boolean);
   const notation = result.files.filter((f) => f.kind === 'notation');
+  const who = result.composer ?? (result.creators?.length ? `Creators (roles not stated): ${result.creators.join('; ')}` : 'Composer unknown');
   return (
     <li className={styles.result}>
       <p className={styles.resultTitle}><span className={styles.n}>{n}</span> {result.title}</p>
-      <p className={styles.muted}>{result.composer ?? 'Composer unknown'} · {SOURCE[result.source] ?? result.source} · {MATCH[result.matchType]}</p>
+      <p className={styles.muted}>{who} · {SOURCE[result.source] ?? result.source} · {MATCH[result.matchType]}</p>
       {part && <p className={styles.found}>Contains the {part.kind ?? 'piece'} “{part.title}”{part.character && ` (${part.character})`}</p>}
       {!part && result.mentions[0] && <p className={styles.quote}>“{result.mentions[0].excerpt.slice(0, 220)}{result.mentions[0].excerpt.length > 220 ? '…' : ''}”</p>}
       {result.details?.attributionNote && <p className={styles.small}>{result.details.attributionNote}</p>}
@@ -96,7 +97,10 @@ function ChatResult({ result, n }: { result: GeorgioResult; n: number }) {
       <p className={styles.links}>
         {result.pageUrl && <a href={result.pageUrl} target="_blank" rel="noopener noreferrer">Open on {SOURCE[result.source] ?? 'source'}</a>}
         {notation.map((f) => <a key={f.url} href={f.url} rel="noopener noreferrer" download>{f.format.toUpperCase()}</a>)}
+        {result.access && result.access.url !== result.pageUrl && <a href={result.access.url} target="_blank" rel="noopener noreferrer">{result.access.label}</a>}
       </p>
+      {result.access?.status === 'record' && <p className={styles.small}>Archival record only: no digital notation is available online.</p>}
+      {result.licence && result.source === 'europeana' && <p className={styles.small}>{result.licence} · {result.attribution}</p>}
       {result.details && (
         <details className={styles.details}>
           <summary>Details and editions</summary>

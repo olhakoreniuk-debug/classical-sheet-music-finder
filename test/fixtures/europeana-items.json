@@ -1,0 +1,344 @@
+{
+ "note": "Real Europeana Search API items (profile=rich), trimmed; captured 05/12/2026. Key-bearing fields use placeholders.",
+ "items": [
+  {
+   "id": "/1493/item_557FXSTT3ZBX464WNMQIZL5VOIOUXHJ4",
+   "guid": "https://www.europeana.eu/item/1493/item_557FXSTT3ZBX464WNMQIZL5VOIOUXHJ4?utm_source=api&utm_medium=api&utm_campaign=FIXTURE-KEY",
+   "type": "TEXT",
+   "title": [
+    "Il Bajazet, Excerpts, V, orch - BSB Mus.ms. 153 : [cover title:] ARIE. // DI BAJAZET // DEL SIG: // BERNASCONI // LIBER. I.",
+    "Tamerlano. Excerpts"
+   ],
+   "dcTitleLangAware": {
+    "zxx": [
+     "Il Bajazet, Excerpts, V, orch - BSB Mus.ms. 153 : [cover title:] ARIE. // DI BAJAZET // DEL SIG: // BERNASCONI // LIBER. I."
+    ]
+   },
+   "dcCreator": [
+    "https://d-nb.info/gnd/12412609X",
+    "https://d-nb.info/gnd/13149970X",
+    "http://data.europeana.eu/agent/173347",
+    "http://data.europeana.eu/agent/123119"
+   ],
+   "edmAgentLabel": [
+    {
+     "def": "Agostino Piovene"
+    },
+    {
+     "def": "Andrea Bernasconi"
+    },
+    {
+     "def": "Agostino Piovene"
+    },
+    {
+     "def": "Piovene, Agostino"
+    },
+    {
+     "def": "Bernasconi, Andrea"
+    },
+    {
+     "def": "Andrea Bernasconi"
+    }
+   ],
+   "dcTypeLangAware": {
+    "en": [
+     "notated music"
+    ]
+   },
+   "dcSubjectLangAware": {
+    "zxx": [
+     "Opern",
+     "Arien (vok.)"
+    ]
+   },
+   "dcLanguage": [
+    "ita",
+    "it"
+   ],
+   "dataProvider": [
+    "Bavarian State Library"
+   ],
+   "provider": [
+    "German Digital Library"
+   ],
+   "rights": [
+    "http://creativecommons.org/licenses/by-nc-sa/4.0/"
+   ],
+   "edmTimespanLabel": [
+    {
+     "def": "18. Jahrhundert"
+    },
+    {
+     "def": "XVIII век"
+    }
+   ],
+   "edmIsShownAt": [
+    "http://mdz-nbn-resolving.de/urn:nbn:de:bvb:12-bsb00107174-8"
+   ],
+   "edmIsShownBy": [
+    "http://daten.digitale-sammlungen.de/~db/0010/bsb00107174/images/bsb00107174_00005.jpg"
+   ],
+   "edmPreview": [
+    "https://api.europeana.eu/thumbnail/v2/url.json?uri=http%3A%2F%2Fdaten.digitale-sammlungen.de%2F%7Edb%2F0010%2Fbsb00107174%2Fimages%2Fbsb00107174_00005.jpg&type=TEXT"
+   ],
+   "link": "https://api.europeana.eu/record/1493/item_557FXSTT3ZBX464WNMQIZL5VOIOUXHJ4.json?wskey=FIXTURE-KEY"
+  },
+  {
+   "id": "/2048024/Athena_Plus_ProvidedCHO_Biblioteca_nazionale_centrale_di_Roma_oai_bncrm_librari_beniculturali_it_spartito_BVE0312455_1",
+   "guid": "https://www.europeana.eu/item/2048024/Athena_Plus_ProvidedCHO_Biblioteca_nazionale_centrale_di_Roma_oai_bncrm_librari_beniculturali_it_spartito_BVE0312455_1?utm_source=api&utm_medium=api&utm_campaign=FIXTURE-KEY",
+   "type": "IMAGE",
+   "title": [
+    " L' Orfeo / Claudio Monteverdi ; elaborazione di Valentino Bucchi",
+    "Orfeo/Claudio Monteverdi; processing of Valentino Bucchi"
+   ],
+   "dcTitleLangAware": {
+    "en": [
+     "Orfeo/Claudio Monteverdi; processing of Valentino Bucchi"
+    ],
+    "it": [
+     " L' Orfeo / Claudio Monteverdi ; elaborazione di Valentino Bucchi"
+    ]
+   },
+   "dcCreator": [
+    "Monteverdi , Claudio  <1567-1643>",
+    "Bucchi , Valentino",
+    "Monteverdi, Claudio <1567-1643>",
+    "Bucchi, Valentino"
+   ],
+   "dcTypeLangAware": {
+    "en": [
+     "Musical score"
+    ],
+    "it": [
+     "Musical score"
+    ]
+   },
+   "dataProvider": [
+    "National Central Library of Rome"
+   ],
+   "provider": [
+    "AthenaPlus"
+   ],
+   "rights": [
+    "http://rightsstatements.org/vocab/InC/1.0/"
+   ],
+   "edmTimespanLabel": [
+    {
+     "def": "1968/.."
+    }
+   ],
+   "edmIsShownAt": [
+    "http://digitale.bnc.roma.sbn.it/tecadigitale/spartito/BVE0312455/1"
+   ],
+   "edmPreview": [
+    "https://api.europeana.eu/thumbnail/v2/url.json?uri=http%3A%2F%2Fdigitale.bnc.roma.sbn.it%2Ftecadigitale%2Fimg%2Fspartito%2FBVE0312455%2F1%2Fthumb&type=IMAGE"
+   ],
+   "link": "https://api.europeana.eu/record/2048024/Athena_Plus_ProvidedCHO_Biblioteca_nazionale_centrale_di_Roma_oai_bncrm_librari_beniculturali_it_spartito_BVE0312455_1.json?wskey=FIXTURE-KEY"
+  },
+  {
+   "id": "/2048024/Athena_Plus_ProvidedCHO_Biblioteca_nazionale_centrale_di_Roma_oai_bncrm_librari_beniculturali_it_spartito_BVE0312182_1",
+   "guid": "https://www.europeana.eu/item/2048024/Athena_Plus_ProvidedCHO_Biblioteca_nazionale_centrale_di_Roma_oai_bncrm_librari_beniculturali_it_spartito_BVE0312182_1?utm_source=api&utm_medium=api&utm_campaign=FIXTURE-KEY",
+   "type": "IMAGE",
+   "title": [
+    "Orfeo : favola in musica : 1607 / Claudio Monteverdi ; arranged by Paul Hindemith, 1943"
+   ],
+   "dcTitleLangAware": {
+    "it": [
+     "Orfeo : favola in musica : 1607 / Claudio Monteverdi ; arranged by Paul Hindemith, 1943"
+    ]
+   },
+   "dcCreator": [
+    "Monteverdi , Claudio  <1567-1643>",
+    "Hindemith , Paul",
+    "Monteverdi, Claudio <1567-1643>",
+    "Hindemith, Paul"
+   ],
+   "dcTypeLangAware": {
+    "en": [
+     "Musical score"
+    ],
+    "it": [
+     "Musical score"
+    ]
+   },
+   "dataProvider": [
+    "National Central Library of Rome"
+   ],
+   "provider": [
+    "AthenaPlus"
+   ],
+   "rights": [
+    "http://rightsstatements.org/vocab/InC/1.0/"
+   ],
+   "edmTimespanLabel": [
+    {
+     "def": "1953/.."
+    }
+   ],
+   "edmIsShownAt": [
+    "http://digitale.bnc.roma.sbn.it/tecadigitale/spartito/BVE0312182/1"
+   ],
+   "edmPreview": [
+    "https://api.europeana.eu/thumbnail/v2/url.json?uri=http%3A%2F%2Fdigitale.bnc.roma.sbn.it%2Ftecadigitale%2Fimg%2Fspartito%2FBVE0312182%2F1%2Fthumb&type=IMAGE"
+   ],
+   "link": "https://api.europeana.eu/record/2048024/Athena_Plus_ProvidedCHO_Biblioteca_nazionale_centrale_di_Roma_oai_bncrm_librari_beniculturali_it_spartito_BVE0312182_1.json?wskey=FIXTURE-KEY"
+  },
+  {
+   "id": "/2048401/item_7DDM6I5JWV2MMWYPNILO2JR24AM4VPXG",
+   "guid": "https://www.europeana.eu/item/2048401/item_7DDM6I5JWV2MMWYPNILO2JR24AM4VPXG?utm_source=api&utm_medium=api&utm_campaign=FIXTURE-KEY",
+   "type": "SOUND",
+   "title": [
+    "Le nozze di Figaro : Sinfonia / (Mozart)",
+    "Le nozze di Figaro / Auswahl (Einheitssachtitel)",
+    "Le nozze di Figaro: Sinfonia/(Mozart)",
+    "Le nozze di Figaro/Le (Unity title)"
+   ],
+   "dcTitleLangAware": {
+    "de": [
+     "Le nozze di Figaro : Sinfonia / (Mozart)"
+    ],
+    "en": [
+     "Le nozze di Figaro: Sinfonia/(Mozart)"
+    ]
+   },
+   "dcCreator": [
+    "https://d-nb.info/gnd/5008770-8",
+    "Columbia",
+    "https://d-nb.info/gnd/118584596",
+    "https://d-nb.info/gnd/133065243",
+    "http://data.europeana.eu/agent/146951",
+    "Columbia Graphophone Company (London)",
+    "Columbia",
+    "Molajoli, Lorenzo"
+   ],
+   "edmAgentLabel": [
+    {
+     "def": "Wolfgang Amadeus Mozart"
+    },
+    {
+     "def": "Mozart, Wolfgang Amadeus"
+    },
+    {
+     "def": "Wolfgang Amadeus Mozart"
+    },
+    {
+     "def": "Вольфганг Амадей Моцарт"
+    },
+    {
+     "def": "Wolfgang Amadeus Mozart"
+    },
+    {
+     "def": "Wolfgang Amadeus Mozart"
+    }
+   ],
+   "dcTypeLangAware": {
+    "de": [
+     "Normalrillen-Schallplatte"
+    ],
+    "def": [
+     "https://d-nb.info/gnd/4135113-7"
+    ],
+    "en": [
+     "Plain belt record"
+    ]
+   },
+   "dcSubjectLangAware": {
+    "de": [
+     "Tonträger",
+     "Oper"
+    ],
+    "def": [
+     "https://d-nb.info/gnd/4043582-9"
+    ],
+    "en": [
+     "sound carrier",
+     "opera"
+    ]
+   },
+   "dataProvider": [
+    "Saxon State and University Library Dresden"
+   ],
+   "provider": [
+    "German Digital Library"
+   ],
+   "rights": [
+    "http://rightsstatements.org/vocab/InC/1.0/"
+   ],
+   "edmIsShownAt": [
+    "http://mediathek.slub-dresden.de/ton70916313.html"
+   ],
+   "edmIsShownBy": [
+    "http://media.slub-dresden.de/fon/snp/a/010804/fon_snp_a_010804_02.mp3"
+   ],
+   "edmPreview": [
+    "https://api.europeana.eu/thumbnail/v2/url.json?uri=http%3A%2F%2Fmedia.slub-dresden.de%2Ffon%2Fsnp%2Fa%2F010804%2Ffon_snp_a_010804_02.jpg&type=SOUND"
+   ],
+   "link": "https://api.europeana.eu/record/2048401/item_7DDM6I5JWV2MMWYPNILO2JR24AM4VPXG.json?wskey=FIXTURE-KEY"
+  },
+  {
+   "id": "/08611/censorship8775",
+   "guid": "https://www.europeana.eu/item/08611/censorship8775?utm_source=api&utm_medium=api&utm_campaign=FIXTURE-KEY",
+   "type": "TEXT",
+   "title": [
+    "Antonio Vivaldi",
+    "Antonio Vivaldi"
+   ],
+   "dcTitleLangAware": {
+    "en": [
+     "Antonio Vivaldi"
+    ],
+    "it": [
+     "Antonio Vivaldi"
+    ]
+   },
+   "dcTypeLangAware": {
+    "def": [
+     "http://vocab.getty.edu/aat/300026030",
+     "http://vocab.getty.edu/aat/300136842"
+    ],
+    "en": [
+     "Censorship document"
+    ]
+   },
+   "dcSubjectLangAware": {
+    "def": [
+     "Thetis Film",
+     "Commissione di Revisione Cinematografica",
+     "Divieto: 0, Condizione: 0, Negazione: 0, Tagli: 0",
+     "http://vocab.getty.edu/aat/300055949"
+    ]
+   },
+   "dcLanguage": [
+    "it",
+    "ita"
+   ],
+   "dataProvider": [
+    "Cineteca di Bologna"
+   ],
+   "provider": [
+    "The European Film Gateway"
+   ],
+   "rights": [
+    "http://rightsstatements.org/vocab/InC/1.0/"
+   ],
+   "year": [
+    "1953"
+   ],
+   "edmTimespanLabel": [
+    {
+     "def": "1953"
+    }
+   ],
+   "edmIsShownAt": [
+    "http://www.italiataglia.it/search/dettaglio_opera?param=8775"
+   ],
+   "edmIsShownBy": [
+    "http://www.italiataglia.it/files/visti21000_wm_pdf/15484.pdf"
+   ],
+   "edmPreview": [
+    "https://api.europeana.eu/thumbnail/v2/url.json?uri=http%3A%2F%2Fwww.italiataglia.it%2Ffiles%2Fvisti21000_wm_pdf%2F15484.pdf&type=TEXT"
+   ],
+   "link": "https://api.europeana.eu/record/08611/censorship8775.json?wskey=FIXTURE-KEY"
+  }
+ ]
+}
