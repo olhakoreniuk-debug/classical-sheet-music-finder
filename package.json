@@ -17,7 +17,8 @@
     "api": "node --env-file-if-exists=.env scripts/serve-api.js",
     "user:grant-admin": "node --env-file-if-exists=.env scripts/grant-admin.js",
     "auth:setup": "node scripts/setup-google-auth.js",
-    "auth:check": "node --env-file-if-exists=.env scripts/check-google-auth.js"
+    "auth:check": "node --env-file-if-exists=.env scripts/check-google-auth.js",
+    "agent:dev": "node --env-file-if-exists=.env tools/dev-assistant/cli.js"
   },
   "dependencies": {
     "ajv": "8.20.0",
