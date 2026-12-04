@@ -183,12 +183,17 @@ export const TOOLS = {
     args: { source: { enum: Object.keys(SOURCE_CHECKS) }, mode: { enum: ['search', 'raw'], optional: true } },
     async run({ source, mode = 'search' }, ctx) {
       const def = SOURCE_CHECKS[source];
+      if (def.configured && !def.configured(ctx.env ?? {})) {
+        return result('skipped', `${def.name} is not configured (its API key is not set here): a configuration limitation, not an outage.`, [], { notConfigured: true });
+      }
       if (mode === 'raw') {
         try {
-          const r = await ctx.fetch(def.rawUrl, { signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'classical-sheet-music-finder-dev-assistant/0.1' } });
+          const r = await ctx.fetch(def.rawUrl, { signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'classical-sheet-music-finder-dev-assistant/0.1', ...(def.rawHeaders?.(ctx.env ?? {}) ?? {}) } });
           const type = r.headers?.get?.('content-type') ?? '?';
           const body = await r.text();
           const evidence = [`HTTP ${r.status}`, `content-type: ${type}`, `${body.length} bytes`];
+          if (r.status === 401 || r.status === 403) return result('fail', `${def.name} rejects the API key (HTTP ${r.status}): an authentication problem.`, evidence, { status: r.status, auth: true });
+          if (r.status === 429) return result('fail', `${def.name} rate limit reached (HTTP 429).`, evidence, { status: r.status, rateLimited: true });
           if (!r.ok) return result('fail', `${def.name} endpoint answers HTTP ${r.status}.`, evidence, { status: r.status });
           return result('pass', `${def.name} endpoint is reachable (HTTP ${r.status}).`, evidence, { status: r.status });
         } catch (error) {
@@ -198,12 +203,12 @@ export const TOOLS = {
       try {
         const { items } = await ctx.createSource(source).search({ q: def.probe, limit: 5, offset: 0, signal: AbortSignal.timeout(20_000) });
         if (!items.length) return result('fail', `${def.name} returned no results for the probe "${def.probe}".`, [], { empty: true });
-        const bad = items.map((item, i) => ({ i, problems: recordProblems(item, def.expectHost) })).filter((b) => b.problems.length);
+        const bad = items.map((item, i) => ({ i, problems: recordProblems(item, def.expectHost, def) })).filter((b) => b.problems.length);
         const evidence = items.slice(0, 3).map((item) => `${item.title} | ${item.composer ?? '?'} | ${item.pageUrl}`);
         if (bad.length) return result('warn', `${def.name}: ${bad.length} of ${items.length} records are malformed or incomplete.`, [...bad.map((b) => `record ${b.i + 1}: ${b.problems.join(', ')}`), ...evidence], { malformed: bad.length });
         return result('pass', `${def.name}: ${items.length} well-formed records for "${def.probe}".`, evidence, { records: items.length });
       } catch (error) {
-        return result('fail', `${def.name} search failed: ${error.message.slice(0, 160)}`, [error.name], { error: error.name });
+        return result('fail', `${def.name} search failed: ${error.message.slice(0, 160)}`, [error.name], { error: error.name, auth: error.name === 'SourceAuthError', rateLimited: error.name === 'SourceBusyError' });
       }
     },
   },

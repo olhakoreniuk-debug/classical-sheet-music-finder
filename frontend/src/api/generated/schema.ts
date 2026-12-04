@@ -835,10 +835,10 @@ export interface components {
             name: string;
         };
         /**
-         * @description `local` is this catalogue (Neon); the others are searched live.
+         * @description `local` is this catalogue (Neon); the others are searched live. `europeana` needs the server-side EUROPEANA_API_KEY.
          * @enum {string}
          */
-        SearchSourceCode: "local" | "imslp" | "openscore-lieder";
+        SearchSourceCode: "local" | "imslp" | "openscore-lieder" | "europeana";
         /** @description A score file published by the source. Links point to the source; nothing is converted or re-hosted. */
         ScoreFile: {
             /**
@@ -881,6 +881,27 @@ export interface components {
             /** @description `false` when the source lists its files only on `pageUrl` (IMSLP: mostly PDF, licence per file). */
             filesListed: boolean;
             alsoAt: components["schemas"]["SearchResultLocation"][];
+            /** @description Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only. */
+            creators?: string[];
+            /** @description The holding institution (data provider). */
+            institution?: string;
+            /** @description From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score". */
+            documentType?: string;
+            date?: string;
+            /**
+             * @description What can actually be opened. `pdf` only when the source reports the media type as PDF;
+             *     `digital-score` when a digitised copy exists at the provider; `source-page` for the holding
+             *     institution's own page (digital notation not confirmed); `record` for a catalogue record only.
+             *     Links are never guessed.
+             */
+            access?: {
+                /** @enum {string} */
+                status: "pdf" | "digital-score" | "source-page" | "record";
+                /** @enum {string} */
+                label: "Download PDF" | "View digital score" | "View at source" | "View archival record";
+                /** Format: uri */
+                url: string;
+            };
         };
         SearchSourceStatus: {
             source: components["schemas"]["SearchSourceCode"];
@@ -889,7 +910,7 @@ export interface components {
              * @description `busy`: not queried to respect the source's rate limit; try again shortly.
              * @enum {string}
              */
-            status: "ok" | "timeout" | "unavailable" | "busy" | "skipped";
+            status: "ok" | "timeout" | "unavailable" | "busy" | "skipped" | "not-configured";
             returned: number;
             hasMore: boolean;
         };
@@ -1028,6 +1049,27 @@ export interface components {
             files: components["schemas"]["ScoreFile"][];
             filesListed: boolean;
             alsoAt: components["schemas"]["SearchResultLocation"][];
+            /** @description Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only. */
+            creators?: string[];
+            /** @description The holding institution (data provider). */
+            institution?: string;
+            /** @description From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score". */
+            documentType?: string;
+            date?: string;
+            /**
+             * @description What can actually be opened. `pdf` only when the source reports the media type as PDF;
+             *     `digital-score` when a digitised copy exists at the provider; `source-page` for the holding
+             *     institution's own page (digital notation not confirmed); `record` for a catalogue record only.
+             *     Links are never guessed.
+             */
+            access?: {
+                /** @enum {string} */
+                status: "pdf" | "digital-score" | "source-page" | "record";
+                /** @enum {string} */
+                label: "Download PDF" | "View digital score" | "View at source" | "View archival record";
+                /** Format: uri */
+                url: string;
+            };
             /**
              * @description `part`: the request is a part of this work (e.g. an aria of this opera); `mention`: the source notes mention it.
              * @enum {string}

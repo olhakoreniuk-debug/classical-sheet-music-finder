@@ -279,7 +279,10 @@ export const EXPLAIN_SCHEMA = {
 const EXPLAIN_SYSTEM = `You are 007 Georgio, a knowledgeable, friendly classical music research assistant.
 Explain the search results to the user in at most 120 words. Use ONLY the facts in the JSON you are given;
 refer to results by their number. Say clearly when something is unknown or not documented. Preserve attribution
-notes (e.g. a pasticcio, a reused aria) exactly. Never add works, composers, keys, voice types, difficulty, links or URLs.`;
+notes (e.g. a pasticcio, a reused aria) exactly. Never add works, composers, keys, voice types, difficulty, links or URLs.
+"creatorsWithoutRoles" are NOT necessarily composers: never call any of them the composer. Use "access" exactly:
+"pdf" = a PDF the source reports, "digital-score" = a digitised copy to view at the institution, "source-page" = the
+institution's catalogue page (digital notation not confirmed), "record" = an archival record only, no notation online. Never call a record or a viewer a download.`;
 
 /** Compact, verified facts about the results: the only thing the model sees. */
 export function evidenceForModel(results) {
@@ -292,8 +295,13 @@ export function evidenceForModel(results) {
     criteria: r.criteria.map((c) => `${c.criterion}: ${c.status}`),
     period: r.details?.period ?? null, language: r.details?.language ?? null,
     arrangements: (r.details?.versions ?? []).filter((v) => v.kind === 'arrangement').slice(0, 3).map((v) => v.label ?? v.contributors.map((c) => c.name).join(', ')),
+    // Record details from sources such as Europeana (absent otherwise).
+    ...(r.access ? { access: r.access.status, institution: r.institution ?? null, documentType: r.documentType ?? null, date: r.date ?? null, rights: r.licence ?? null } : {}),
+    ...(r.creators?.length ? { creatorsWithoutRoles: r.creators } : {}),
   }));
 }
+
+const ACCESS_TEXT = { pdf: 'a PDF is available', 'digital-score': 'a digitised score can be viewed at the institution', 'source-page': "only the institution's catalogue page (digital notation not confirmed)", record: 'archival record only, no digital notation online' };
 
 export function templateExplanation(results, constraints) {
   if (results.length === 0) return hasSearchable(constraints) ? 'I could not find matching works in the selected sources. Try a title, a composer or fewer requirements.' : 'Tell me a work, composer, voice type, genre or period to start.';
@@ -301,7 +309,10 @@ export function templateExplanation(results, constraints) {
     const part = r.matchedParts[0];
     const how = part ? `contains the ${part.kind ?? 'piece'} "${part.title}"${part.character ? ` (${part.character})` : ''}`
       : r.matchType === 'mention' ? 'its source notes mention your request' : r.matchType === 'work' ? 'matches your request' : 'came up in the catalogue search';
-    return `${i + 1}. ${r.title}${r.composer ? ` (${r.composer})` : ''}: ${how}.`;
+    const record = r.access
+      ? ` [${[r.documentType, r.institution].filter(Boolean).join(', ')}${r.documentType || r.institution ? '; ' : ''}${ACCESS_TEXT[r.access.status]}${r.creators?.length ? `; creators listed without roles: ${r.creators.join(', ')}` : ''}]`
+      : '';
+    return `${i + 1}. ${r.title}${r.composer ? ` (${r.composer})` : ''}: ${how}${record}.`;
   });
   return `I found ${results.length} result${results.length === 1 ? '' : 's'}.\n${lines.join('\n')}`;
 }

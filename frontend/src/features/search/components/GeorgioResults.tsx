@@ -10,7 +10,7 @@ const MATCH_LABEL: Record<GeorgioResult['matchType'], string> = {
   'search-hit': 'Catalogue search hit',
   'search-hit-without-details': 'Catalogue search hit (details not read)',
 };
-const SOURCE_LABEL: Record<string, string> = { local: 'This catalogue', imslp: 'IMSLP', 'openscore-lieder': 'OpenScore Lieder' };
+const SOURCE_LABEL: Record<string, string> = { local: 'This catalogue', imslp: 'IMSLP', 'openscore-lieder': 'OpenScore Lieder', europeana: 'Europeana' };
 const RELATION_LABEL: Record<string, string> = { 'borrows-from': 'Borrows from', 'reused-in': 'Reused in', collection: 'Part of the collection', related: 'Related' };
 const unknown = <em className={styles.unknown}>unknown</em>;
 /** Vocabulary ids -> readable labels ("early-20th-century" -> "Early 20th century"). */

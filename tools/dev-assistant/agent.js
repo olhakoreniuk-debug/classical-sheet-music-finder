@@ -111,8 +111,14 @@ export function recommend(steps) {
     const name = SOURCE_CHECKS[source].name;
     const search = by('check_external_source', (s) => s.args.source === source && (s.args.mode ?? 'search') === 'search' && s.result.status !== 'pass');
     const raw = by('check_external_source', (s) => s.args.source === source && s.args.mode === 'raw');
+    const notConfigured = by('check_external_source', (s) => s.args.source === source && s.result.data.notConfigured);
+    if (notConfigured.length) add(`${name} is not configured here (its API key is not set): a configuration limitation, not an outage. Set it in the server environment to include ${name}.`, notConfigured);
     if (!search.length) continue;
-    if (raw[0]?.result.status === 'fail') add(`${name} itself is failing (${raw[0].result.summary.replace(/\.$/, '')}). Search and Georgio report it as unavailable and no catalogue data is changed; retry later and check the source's status if it persists.`, [...search, ...raw]);
+    const others = by('check_external_source', (s) => s.args.source !== source && (s.args.mode ?? 'search') === 'search' && s.result.status === 'pass').map((s) => SOURCE_CHECKS[s.args.source].name);
+    const scope = others.length ? ` The other sources checked (${others.join(', ')}) work, so the problem is specific to ${name}.` : '';
+    if (search[0].result.data.auth || raw[0]?.result.data.auth) { add(`${name} rejects the API key: check the server-side key for ${name} (never print or commit it).${scope}`, [...search, ...raw]); continue; }
+    if (search[0].result.data.rateLimited || raw[0]?.result.data.rateLimited) { add(`${name} rate limit reached: retry later and keep request volumes low.${scope}`, [...search, ...raw]); continue; }
+    if (raw[0]?.result.status === 'fail') add(`${name} itself is failing (${raw[0].result.summary.replace(/\.$/, '')}). Search and Georgio report it as unavailable and no catalogue data is changed; retry later and check the source's status if it persists.${scope}`, [...search, ...raw]);
     else if (raw[0]?.result.status === 'pass' && search[0].result.status === 'fail') add(`${name}'s endpoint answers, but the adapter fails: its response format may have changed. Inspect the ${name} adapter in src/adapters/ with a saved response.`, [...search, ...raw]);
     else if (search[0].result.status === 'warn') add(`${name} returns incomplete records (${search[0].result.evidence[0]}); check whether the adapter's parsing still matches the source.`, search);
   }

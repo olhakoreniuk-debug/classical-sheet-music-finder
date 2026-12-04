@@ -1651,8 +1651,8 @@ components:
       required: false
       schema:
         type: string
-        pattern: '^(local|imslp|openscore-lieder)(,(local|imslp|openscore-lieder))*$'
-        default: local,imslp,openscore-lieder
+        pattern: '^(local|imslp|openscore-lieder|europeana)(,(local|imslp|openscore-lieder|europeana))*$'
+        default: local,imslp,openscore-lieder,europeana
       example: local,openscore-lieder
     SearchLimit:
       name: limit
@@ -1785,7 +1785,8 @@ components:
         - local
         - imslp
         - openscore-lieder
-      description: '`local` is this catalogue (Neon); the others are searched live.'
+        - europeana
+      description: '`local` is this catalogue (Neon); the others are searched live. `europeana` needs the server-side EUROPEANA_API_KEY.'
     ScoreFile:
       type: object
       description: A score file published by the source. Links point to the source; nothing is converted or re-hosted.
@@ -1854,6 +1855,27 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SearchResultLocation'
+        creators:
+          type: array
+          maxItems: 4
+          items: { type: string }
+          description: 'Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only.'
+        institution: { type: string, description: The holding institution (data provider). }
+        documentType: { type: string, description: 'From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score".' }
+        date: { type: string }
+        access:
+          type: object
+          description: |
+            What can actually be opened. `pdf` only when the source reports the media type as PDF;
+            `digital-score` when a digitised copy exists at the provider; `source-page` for the holding
+            institution's own page (digital notation not confirmed); `record` for a catalogue record only.
+            Links are never guessed.
+          required: [status, label, url]
+          additionalProperties: false
+          properties:
+            status: { type: string, enum: [pdf, digital-score, source-page, record] }
+            label: { type: string, enum: [Download PDF, View digital score, View at source, View archival record] }
+            url: { type: string, format: uri }
     SearchSourceStatus:
       type: object
       required: [source, name, status, returned, hasMore]
@@ -1865,7 +1887,7 @@ components:
           type: string
         status:
           type: string
-          enum: [ok, timeout, unavailable, busy, skipped]
+          enum: [ok, timeout, unavailable, busy, skipped, not-configured]
           description: '`busy`: not queried to respect the source''s rate limit; try again shortly.'
         returned:
           type: integer
@@ -2017,6 +2039,27 @@ components:
         files: { type: array, items: { $ref: '#/components/schemas/ScoreFile' } }
         filesListed: { type: boolean }
         alsoAt: { type: array, items: { $ref: '#/components/schemas/SearchResultLocation' } }
+        creators:
+          type: array
+          maxItems: 4
+          items: { type: string }
+          description: 'Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only.'
+        institution: { type: string, description: The holding institution (data provider). }
+        documentType: { type: string, description: 'From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score".' }
+        date: { type: string }
+        access:
+          type: object
+          description: |
+            What can actually be opened. `pdf` only when the source reports the media type as PDF;
+            `digital-score` when a digitised copy exists at the provider; `source-page` for the holding
+            institution's own page (digital notation not confirmed); `record` for a catalogue record only.
+            Links are never guessed.
+          required: [status, label, url]
+          additionalProperties: false
+          properties:
+            status: { type: string, enum: [pdf, digital-score, source-page, record] }
+            label: { type: string, enum: [Download PDF, View digital score, View at source, View archival record] }
+            url: { type: string, format: uri }
         matchType:
           type: string
           enum: [work, part, mention, search-hit, search-hit-without-details]

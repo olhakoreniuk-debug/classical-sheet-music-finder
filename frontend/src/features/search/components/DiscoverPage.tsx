@@ -18,6 +18,7 @@ const SOURCES: { code: SearchSourceCode; label: string }[] = [
   { code: 'local', label: 'This catalogue' },
   { code: 'imslp', label: 'IMSLP' },
   { code: 'openscore-lieder', label: 'OpenScore Lieder' },
+  { code: 'europeana', label: 'Europeana' },
 ];
 const SOURCE_LABEL = Object.fromEntries(SOURCES.map((s) => [s.code, s.label])) as Record<SearchSourceCode, string>;
 const FORMAT_LABEL: Record<ScoreFile['format'], string> = {
@@ -25,7 +26,30 @@ const FORMAT_LABEL: Record<ScoreFile['format'], string> = {
 };
 const STATUS_LABEL: Record<SearchSourceStatus['status'], string> = {
   ok: '', timeout: 'did not answer in time', unavailable: 'is unavailable', busy: 'is busy (rate limit), try again in a few seconds', skipped: '',
+  'not-configured': 'is not configured on this server',
 };
+
+/** What can actually be opened (Europeana): never a download button unless the source reports a PDF. */
+function Access({ result }: { result: SearchResult }) {
+  const access = result.access;
+  if (!access) return null;
+  if (access.status === 'record') {
+    return <p className={styles.note}>Archival record only: no digital notation is available online. <a href={access.url} target="_blank" rel="noopener noreferrer">{access.label}</a></p>;
+  }
+  return (
+    <p className={styles.access}>
+      <a href={access.url} target="_blank" rel="noopener noreferrer">{access.label}</a>
+      {access.status === 'digital-score' && <span className={styles.note}> (at {result.institution ?? 'the holding institution'})</span>}
+      {access.status === 'source-page' && <span className={styles.note}> (the institution's catalogue page; digital notation not confirmed)</span>}
+    </p>
+  );
+}
+
+/** Institution, document type and date, when the source provides them. */
+function RecordDetails({ result }: { result: SearchResult }) {
+  const parts = [result.institution, result.documentType, result.date].filter(Boolean);
+  return parts.length ? <p className={styles.meta}>{parts.join(' · ')}</p> : null;
+}
 const LIMIT = 10;
 
 function SourceLinks({ result }: { result: SearchResult }) {
@@ -95,10 +119,12 @@ function ResultItem({ result }: { result: SearchResult }) {
         <span className={styles.badge}>{SOURCE_LABEL[result.source]}</span>
       </div>
       <p className={styles.meta}>
-        {result.composer ?? 'Composer unknown'}
+        {result.composer ?? (result.creators?.length ? `Creators (roles not stated): ${result.creators.join('; ')}` : 'Composer unknown')}
         {result.catalogueNumber && <> · {result.catalogueNumber}</>}
       </p>
+      <RecordDetails result={result} />
       <SourceLinks result={result} />
+      <Access result={result} />
       <Files result={result} />
       {(result.licence || result.attribution) && (
         <p className={styles.licence}>

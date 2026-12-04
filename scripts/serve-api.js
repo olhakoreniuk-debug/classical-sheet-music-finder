@@ -31,6 +31,7 @@ import { runGeorgioAgent } from '../src/core/georgio/agentLoop.js';
 import { runConversationTurn } from '../src/core/georgio/conversation.js';
 import { createChatModel, readChatModelConfig } from '../src/adapters/llm/chatModel.js';
 import { createLiederCatalog } from '../src/adapters/openscore/liederCatalog.js';
+import { createEuropeanaSearch } from '../src/adapters/europeana/europeanaSearch.js';
 import { readApiConfig } from '../src/web/apiConfig.js';
 import { loadContract } from '../src/web/contract.js';
 import { createApp } from '../src/web/createApp.js';
@@ -48,7 +49,9 @@ const ports = {
 // One IMSLP crawl-delay gate for every IMSLP request of this process.
 const imslpGate = createImslpGate();
 const lieder = createLiederCatalog();
-const externalSources = [createImslpSearch({ gate: imslpGate }), lieder];
+// Europeana: server-side key only (EUROPEANA_API_KEY); without it the source reports 'not-configured'.
+const europeana = createEuropeanaSearch({ apiKey: process.env.EUROPEANA_API_KEY });
+const externalSources = [createImslpSearch({ gate: imslpGate }), lieder, europeana];
 // 007 Georgio (deterministic deep search; no AI model, nothing imported).
 const georgioDeps = {
   listLocalWorks: (c) => listWorks(ports, c),
@@ -90,7 +93,8 @@ const server = app.listen(config.port, config.host, () => {
   console.log(
     `API listening on http://${config.host}:${config.port}/api/v1 (writes ${config.writesEnabled ? 'enabled' : 'disabled'}, `
       + `Google sign-in ${googleConfig ? 'enabled' : 'not configured'}, `
-      + `Georgio language model ${languageModel.available ? chatModelConfig.model : 'not configured (built-in rules)'})`,
+      + `Georgio language model ${languageModel.available ? chatModelConfig.model : 'not configured (built-in rules)'}, `
+      + `Europeana ${europeana.configured ? 'configured' : 'not configured'})`,
   );
 });
 
