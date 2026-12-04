@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+*.dump
+node_modules
+frontend/node_modules
+frontend/dist
+test
+docs

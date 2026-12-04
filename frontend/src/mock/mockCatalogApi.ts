@@ -5,7 +5,9 @@
 import { ApiError } from '../api/apiError';
 import type { CatalogApi, CreateWorkOptions, RequestOptions } from '../api/catalogApi';
 import { toQueryString } from '../api/httpCatalogApi';
-import type { Composer, CreateWorkRequest, ListWorksQuery, Problem, Source, SourceList, Work, WorkPage, WorkSort } from '../api/types';
+import type {
+  Composer, CreateWorkRequest, GeorgioChatRequest, GeorgioChatResponse, GeorgioSearchQuery, GeorgioSearchResponse, ListWorksQuery, Problem, SearchCataloguesQuery, SearchResponse, Source, SourceList, Work, WorkPage, WorkSort,
+} from '../api/types';
 import { demoSources, demoWorks } from './demoData';
 import { comparableUrl, validateCreateWork } from './mockValidation';
 
@@ -178,6 +180,50 @@ export function createMockCatalogApi(config: MockCatalogApiConfig = {}): Catalog
     async listSources(options?: RequestOptions): Promise<SourceList> {
       await delay(Math.min(delayMs, 150), options?.signal);
       return { data: [...sources].sort((a, b) => collator.compare(a.name, b.name)) };
+    },
+
+    async georgioChat(body: GeorgioChatRequest, options?: RequestOptions): Promise<GeorgioChatResponse> {
+      await delay(delayMs, options?.signal);
+      const reply = 'In demo mode I cannot reach IMSLP, OpenScore Lieder or a language model, so I cannot research this. Run the app with the real API to talk to me.';
+      const constraints = { genres: [], voices: [], periods: [], instruments: [], character: [], freeScoresOnly: false };
+      return {
+        reply, highlights: [], clarification: null, notes: [], results: [], agent: null, understoodBy: 'rules',
+        languageModel: { model: null, status: 'not-configured' }, constraints, changes: [],
+        state: { constraints, lastResults: [], history: [...(body.state?.history ?? []), { role: 'user' as const, text: body.message.slice(0, 600) }, { role: 'georgio' as const, text: reply }].slice(-8), asked: [] },
+      };
+    },
+
+    // Demo mode has no external catalogues, so Georgio explains that instead of inventing results.
+    async georgioSearch(query: GeorgioSearchQuery, options?: RequestOptions): Promise<GeorgioSearchResponse> {
+      await delay(delayMs, options?.signal);
+      return {
+        query: query.q, results: [], sources: [],
+        interpretation: { searchText: query.q, title: null, keywords: [], composer: null, contributor: null, catalogueNumber: null, genres: [], voices: [], instruments: [], periods: [], versionKinds: [], key: null, aCappella: false },
+        notes: ['Deep search needs the real API (IMSLP and OpenScore Lieder are not available in demo mode).'],
+        agent: { steps: [], stopReason: 'no-more-actions', stopNote: null, maxSteps: 6, timeBudgetMs: 45000 },
+      };
+    },
+
+    // Demo mode searches only the demonstration works; external catalogues are not called.
+    async searchCatalogues(query: SearchCataloguesQuery, options?: RequestOptions): Promise<SearchResponse> {
+      await delay(delayMs, options?.signal);
+      const limit = query.limit ?? 10;
+      const page = query.page ?? 1;
+      const found = listWorksSync({ q: query.q, limit, offset: (page - 1) * limit });
+      return {
+        query: query.q,
+        page,
+        limit,
+        results: found.data.map((w) => ({
+          source: 'local' as const, title: w.title, composer: w.composer?.name ?? null, catalogueNumber: w.catalogueNumber,
+          pageUrl: w.pageUrl, workId: w.id, licence: null, attribution: w.attribution, files: [], filesListed: false, alsoAt: [],
+        })),
+        sources: [
+          { source: 'local', name: 'This catalogue', status: 'ok', returned: found.data.length, hasMore: found.page.offset + found.data.length < found.page.total },
+          { source: 'imslp', name: 'IMSLP', status: 'skipped', returned: 0, hasMore: false },
+          { source: 'openscore-lieder', name: 'OpenScore Lieder', status: 'skipped', returned: 0, hasMore: false },
+        ],
+      };
     },
   };
 }

@@ -92,9 +92,22 @@ export async function loadContract(contractUrl) {
     return { type: 'object', properties, additionalProperties: false };
   }
 
+  /** Query schema straight from an operation's parameter list (inline or $ref). */
+  function operationQuerySchema(path) {
+    const list = doc.paths[path].get.parameters.map((p) => (p.$ref ? params[p.$ref.split('/').pop()] : p)).filter((p) => p.in === 'query');
+    return {
+      type: 'object',
+      properties: Object.fromEntries(list.map((p) => [p.name, p.schema])),
+      required: list.filter((p) => p.required).map((p) => p.name),
+      additionalProperties: false,
+    };
+  }
+
   const queryValidators = {
     listWorks: coercingAjv.compile(querySchema(['Query', 'ComposerFilter', 'HasCatalogueNumber', 'SourceFilter', 'Sort', 'Limit', 'Offset'])),
     startGoogleSignIn: coercingAjv.compile(querySchema(['ReturnTo'])),
+    searchCatalogues: coercingAjv.compile({ ...querySchema(['SearchQuery', 'SearchSources', 'SearchLimit', 'SearchPage']), required: ['q'] }),
+    georgioSearch: coercingAjv.compile(operationQuerySchema('/georgio/search')),
     none: coercingAjv.compile(querySchema([])),
   };
   const workIdValidator = coercingAjv.compile({
@@ -102,6 +115,7 @@ export async function loadContract(contractUrl) {
   });
   const idempotencyKeyValidator = strictAjv.compile(params.IdempotencyKey.schema);
   const createWorkValidator = strictAjv.compile(schemaRef('CreateWorkRequest'));
+  const bodyValidators = new Map();
   const responseValidators = new Map();
 
   const run = (validator, value, location) => (validator(value) ? [] : uniqueByField(validator.errors.map((e) => toFieldError(e, location))));
@@ -130,6 +144,11 @@ export async function loadContract(contractUrl) {
     /** @returns FieldError[] */
     validateCreateWork(body) {
       return run(createWorkValidator, body, 'body');
+    },
+    /** Validates a request body against a component schema. @returns FieldError[] */
+    validateBody(schemaName, body) {
+      if (!bodyValidators.has(schemaName)) bodyValidators.set(schemaName, strictAjv.compile(schemaRef(schemaName)));
+      return run(bodyValidators.get(schemaName), body, 'body');
     },
     /** For tests: validates a response body against a component schema. @returns {string[]} Ajv messages */
     validateResponse(schemaName, body) {

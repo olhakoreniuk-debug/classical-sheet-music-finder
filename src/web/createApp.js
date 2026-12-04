@@ -8,7 +8,9 @@ import {
   WorkNotFoundError,
   WorkValidationError,
 } from '../core/errors.js';
-import { actorMiddleware, createAuthRouter, safeRequestPath } from './auth.js';
+import { actorMiddleware, createAuthRouter, originGuard, safeRequestPath } from './auth.js';
+import { createMemoryRateLimit } from './memoryRateLimit.js';
+import { frontendRouter } from './frontend.js';
 import { fingerprint } from './idempotency.js';
 import { jsonBody, securityHeaders, validateQuery, writeGuard } from './middleware.js';
 import { HttpProblem, problems, sendProblem } from './problems.js';
@@ -29,11 +31,11 @@ function worksLink(query, offset) {
 
 /**
  * @param {object} deps
- * @param {{ listWorks: Function, getWork: Function, createWork: Function, listSources: Function }} deps.useCases
+ * @param {{ listWorks: Function, getWork: Function, createWork: Function, listSources: Function, searchCatalogues?: Function }} deps.useCases
  *   core use cases with their ports already bound
  * @param {Awaited<ReturnType<typeof import('./contract.js').loadContract>>} deps.contract
  * @param {ReturnType<typeof import('./idempotency.js').createIdempotencyStore>} deps.idempotency
- * @param {{ writesEnabled: boolean, allowedOrigins: string[] }} deps.config
+ * @param {{ writesEnabled: boolean, allowedOrigins: string[], trustProxy?: number, frontendDir?: string | null }} deps.config
  * @param {{ error: Function }} [deps.logger]
  * @param {{ sessionDeps: object, identityProvider: object | null }} [deps.auth]
  *   sessions and sign-in (ADR-0008); without it, every request is a guest and /auth/* is absent
@@ -43,7 +45,15 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
   app.disable('x-powered-by');
   app.set('etag', false);
   app.set('query parser', 'simple'); // flat key/value pairs; repeated keys become arrays (rejected by the contract)
+  // Behind a reverse proxy (Railway), req.ip comes from X-Forwarded-For, but only
+  // as many hops as configured; with 0 the header is ignored and cannot be spoofed.
+  app.set('trust proxy', config.trustProxy ?? 0);
   app.use(securityHeaders);
+
+  // Liveness for the platform: no database call, so it never wakes Neon.
+  app.get('/healthz', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+  });
 
   const api = express.Router();
   if (auth) {
@@ -127,8 +137,60 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
     res.json({ data: (await useCases.listSources()).map(toApiSource) });
   });
 
+  // ---------- GET /search (federated discovery; nothing is imported) ----------
+  if (useCases.searchCatalogues) {
+    api.get('/search', validateQuery(contract, 'searchCatalogues'), async (_req, res) => {
+      const { q, sources, limit, page } = res.locals.query;
+      res.set('Cache-Control', 'no-store');
+      res.json(await useCases.searchCatalogues({ q, sources: sources?.split(','), limit, page }));
+    });
+  }
+
+  // ---------- GET /georgio/search (007 Georgio deep search; read-only) ----------
+  if (useCases.georgioSearch) {
+    api.get('/georgio/search', validateQuery(contract, 'georgioSearch'), async (_req, res) => {
+      const { q, sources, ...filters } = res.locals.query;
+      res.set('Cache-Control', 'no-store');
+      res.json(await useCases.georgioSearch({ q, sources: sources?.split(','), filters }));
+    });
+  }
+
+  // ---------- POST /georgio/chat (conversational Georgio; read-only, spends LLM quota) ----------
+  if (useCases.georgioChat) {
+    const chatLimit = createMemoryRateLimit(config.chatRateLimit ?? { limit: 12, windowMs: 5 * 60_000 });
+    api.post(
+      '/georgio/chat',
+      originGuard(config), // only this site may spend the free-tier quota
+      validateQuery(contract, 'none', { malformed: true }),
+      jsonBody(),
+      async (req, res) => {
+        const errors = contract.validateBody('GeorgioChatRequest', req.body);
+        if (errors.length) throw problems.validation(errors);
+        const retryAfter = chatLimit.hit(req.ip ?? 'unknown');
+        if (retryAfter) throw problems.rateLimited(retryAfter);
+        res.set('Cache-Control', 'no-store');
+        if (req.accepts(['application/json', 'text/event-stream']) !== 'text/event-stream') {
+          return res.json(await useCases.georgioChat(req.body));
+        }
+        // Server-Sent Events: real progress from the agent, then the result.
+        res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
+        res.flushHeaders();
+        let open = true;
+        res.on('close', () => { open = false; });
+        const send = (event, data) => { if (open) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+        try {
+          send('result', await useCases.georgioChat(req.body, { onProgress: (p) => send('progress', { stage: p.stage, detail: p.detail ?? null }) }));
+        } catch (error) {
+          logger.error(`Georgio chat failed: ${error?.stack ?? error}`);
+          send('error', { title: 'Georgio could not finish this request.', status: 500 });
+        }
+        res.end();
+      },
+    );
+  }
+
   // Known paths with an unsupported method, then unknown paths.
-  api.all(['/works', '/works/:workId', '/sources'], () => {
+  api.all(['/works', '/works/:workId', '/sources', '/search', '/georgio/search', '/georgio/chat'], () => {
     throw problems.methodNotAllowed();
   });
   api.use(() => {
@@ -136,6 +198,7 @@ export function createApp({ useCases, contract, idempotency, config, logger = co
   });
 
   app.use(API_PREFIX, api);
+  if (config.frontendDir) app.use(frontendRouter(config.frontendDir));
   app.use((_req, _res, next) => next(problems.notFound('There is no such resource.')));
 
   // ---------- errors -> Problem Details ----------

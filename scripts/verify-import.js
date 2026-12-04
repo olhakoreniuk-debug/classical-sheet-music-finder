@@ -4,7 +4,7 @@
 // Usage: mise exec -- npm run verify:import
 
 import { readFile } from 'node:fs/promises';
-import { createPool } from '../src/adapters/postgres/db.js';
+import { createPool, resolveDbConfig } from '../src/adapters/postgres/db.js';
 
 // Splits the file into checks at "-- check: <title>" lines.
 function splitChecks(sqlText) {
@@ -23,7 +23,7 @@ function splitChecks(sqlText) {
 }
 
 const sqlText = await readFile(new URL('./verify-import.sql', import.meta.url), 'utf8');
-const pool = createPool(undefined, { max: 1 });
+const pool = createPool(resolveDbConfig(process.env, 'direct'), { max: 1 });
 const client = await pool.connect();
 try {
   await client.query('BEGIN TRANSACTION READ ONLY');

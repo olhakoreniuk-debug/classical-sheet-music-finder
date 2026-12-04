@@ -106,6 +106,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the local catalogue and external catalogues
+         * @description Federated discovery search. Searches the local catalogue and, live, the
+         *     external catalogues IMSLP and OpenScore Lieder, including works that
+         *     were never imported. Nothing is imported or stored as a side effect.
+         *
+         *     - Each source returns at most `limit` results for the requested `page`;
+         *       `sources[].hasMore` tells whether that source has another page.
+         *     - Results are normalized to one shape and keep their original source,
+         *       page URL, licence and attribution.
+         *     - A result found in several sources appears once; the other sources are
+         *       listed in `alsoAt` (only when the match is reliable: the same IMSLP page,
+         *       or the same normalized title and composer).
+         *     - An external source that fails, is too slow or is rate-limited does not
+         *       fail the request: its `sources[].status` says what happened.
+         */
+        get: operations["searchCatalogues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/georgio/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deep musicological search (007 Georgio agent loop)
+         * @description A bounded agent loop (no AI model is called): Georgio observes the results,
+         *     decides the next tool call (search, rephrase once, read a work page, follow a
+         *     related work the source names), and stops on success, when nothing useful is
+         *     left, or at its step or time limit. `agent.steps` shows every decision.
+         *
+         *     Each search step is a deterministic deep search. Interprets a natural-language
+         *     request (title, composer, catalogue number, genre, voice, instruments, key,
+         *     period, arrangement/contributor), runs the federated search, reads the
+         *     structured details of the best hits (IMSLP work pages, OpenScore Lieder
+         *     metadata), finds the requested piece inside larger works (an aria inside an
+         *     opera), links related works the sources name, and calculates key signatures
+         *     and vocal ranges from MusicXML where available.
+         *
+         *     - Every statement carries `evidence` pointing to the source record.
+         *     - `criteria[].status` is `match`, `mismatch` or `unknown`; only a stated
+         *       mismatch removes a result. Unknown values are shown as unknown.
+         *     - Calculated values (`calculated`) are labelled as calculated, never as catalogue data.
+         *     - Nothing is imported or stored. Slower than `/search` (it respects IMSLP's
+         *       2-second crawl delay for every page it reads).
+         */
+        get: operations["georgioSearch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/georgio/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask 007 Georgio (one conversation turn)
+         * @description One turn of a conversation with 007 Georgio. A language model (free tier,
+         *     server-side key) turns the message into validated search constraints, which
+         *     are merged with the conversation's earlier constraints. Georgio then asks a
+         *     clarifying question, looks up the scores of an earlier result, or runs the
+         *     bounded agent loop (as `GET /georgio/search`) and explains the verified
+         *     results. Without a configured or available language model, built-in rules
+         *     understand the message (`understoodBy: rules`); searching still works.
+         *
+         *     - The conversation state travels with the client (`state` in, `state` out),
+         *       is bounded and is re-validated on every turn; nothing is stored on the server.
+         *     - The language model never supplies results or links: results come only from
+         *       the sources; its explanation refers to results by number.
+         *     - Requests must come from an allowed Origin and are rate-limited per client.
+         *     - With `Accept: text/event-stream` the answer is a stream of Server-Sent Events:
+         *       `progress` ({ stage, detail }) while Georgio works, then one `result`
+         *       (a GeorgioChatResponse) or one `error` ({ title, status }).
+         */
+        post: operations["georgioChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/works/{workId}/files": {
         parameters: {
             query?: never;
@@ -728,6 +833,347 @@ export interface components {
              * @example IMSLP
              */
             name: string;
+        };
+        /**
+         * @description `local` is this catalogue (Neon); the others are searched live.
+         * @enum {string}
+         */
+        SearchSourceCode: "local" | "imslp" | "openscore-lieder";
+        /** @description A score file published by the source. Links point to the source; nothing is converted or re-hosted. */
+        ScoreFile: {
+            /**
+             * @description `mxl` is compressed MusicXML; `mscz`/`mscx` are MuseScore files.
+             * @enum {string}
+             */
+            format: "pdf" | "mxl" | "musicxml" | "mscz" | "mscx" | "midi" | "other";
+            /**
+             * @description `pdf` is a printable image of the score; `notation` is editable notation.
+             * @enum {string}
+             */
+            kind: "pdf" | "notation" | "audio" | "other";
+            /** Format: uri */
+            url: string;
+        };
+        /** @description Another source where the same work was found. */
+        SearchResultLocation: {
+            source: components["schemas"]["SearchSourceCode"];
+            /** Format: uri */
+            pageUrl: string | null;
+            /** @description Local work id when `source` is `local`. */
+            workId: number | null;
+        };
+        SearchResult: {
+            source: components["schemas"]["SearchSourceCode"];
+            title: string;
+            /** @description As `Surname, Given names` when the source provides it. */
+            composer: string | null;
+            catalogueNumber: string | null;
+            /**
+             * Format: uri
+             * @description The work's page at the original source.
+             */
+            pageUrl: string | null;
+            /** @description Local work id (only for `local` results); use `GET /works/{workId}`. */
+            workId: number | null;
+            licence: string | null;
+            attribution: string | null;
+            files: components["schemas"]["ScoreFile"][];
+            /** @description `false` when the source lists its files only on `pageUrl` (IMSLP: mostly PDF, licence per file). */
+            filesListed: boolean;
+            alsoAt: components["schemas"]["SearchResultLocation"][];
+        };
+        SearchSourceStatus: {
+            source: components["schemas"]["SearchSourceCode"];
+            name: string;
+            /**
+             * @description `busy`: not queried to respect the source's rate limit; try again shortly.
+             * @enum {string}
+             */
+            status: "ok" | "timeout" | "unavailable" | "busy" | "skipped";
+            returned: number;
+            hasMore: boolean;
+        };
+        SearchResponse: {
+            query: string;
+            page: number;
+            limit: number;
+            results: components["schemas"]["SearchResult"][];
+            sources: components["schemas"]["SearchSourceStatus"][];
+        };
+        Evidence: {
+            source: string;
+            url: string | null;
+            /** @description Where the statement comes from, e.g. "Section heading" or "Misc. Notes". */
+            field: string;
+            /** @description The source text, verbatim (shortened to 400 characters). */
+            excerpt: string;
+        };
+        /** @description A movement, aria, song or other part of a larger work. */
+        WorkPart: {
+            title: string;
+            /** @description e.g. aria, recitative, sinfonia, song */
+            kind: string | null;
+            /** @description Singing role, e.g. Irene. */
+            character: string | null;
+            /** @description e.g. "Atto II, sc. 8" */
+            location: string | null;
+            /** @description `true`: stated by the source page; `false`: inferred. */
+            verified: boolean;
+            evidence: components["schemas"]["Evidence"][];
+        };
+        /** @description One edition, arrangement, transcription or other version. Distinct versions are never merged. */
+        WorkVersion: {
+            /** @description edition, full-score, parts, vocal-score, arrangement, accompaniment, libretto, selection, recording */
+            kind: string;
+            label: string | null;
+            part: string | null;
+            contributors: {
+                name: string;
+                role: string;
+            }[];
+            files: {
+                name: string;
+                format: string;
+                /** @enum {string} */
+                kind: "pdf" | "notation" | "audio" | "other";
+                /** @description `null` when the source does not allow direct links for automated clients (IMSLP); see the work page. */
+                url: string | null;
+            }[];
+            contents?: string[];
+            /** @description What the source says about key or transposition, verbatim. */
+            keyNote: string | null;
+            publisher: string | null;
+            copyright: string | null;
+            notes: string | null;
+        };
+        RelatedWork: {
+            title: string;
+            composer: string | null;
+            pageUrl: string | null;
+            /** @enum {string} */
+            relation: "borrows-from" | "reused-in" | "collection" | "related";
+            evidence: components["schemas"]["Evidence"][];
+            /** @description The related work also appears in these results. */
+            foundInResults?: {
+                title?: string;
+                pageUrl?: string | null;
+                source?: string;
+            };
+        };
+        /** @description Musicological record of one source page. Unknown values are `null` or empty. */
+        WorkRecord: {
+            source: string;
+            title: string;
+            alternativeTitles: string[];
+            composer: string | null;
+            /** @description Attribution statement kept verbatim, e.g. for a pasticcio. */
+            attributionNote: string | null;
+            catalogueNumber: string | null;
+            genres: string[];
+            instruments: string[];
+            instrumentation: string | null;
+            period: string | null;
+            language: string | null;
+            key: {
+                label?: string;
+                /** @enum {string} */
+                basis?: "catalogue" | "calculated";
+            } | null;
+            firstPerformance: string | null;
+            compositionDate: string | null;
+            contributors: {
+                name: string;
+                role: string;
+            }[];
+            structure: string | null;
+            parts: components["schemas"]["WorkPart"][];
+            versions: components["schemas"]["WorkVersion"][];
+            relatedWorks: components["schemas"]["RelatedWork"][];
+            pageUrl: string | null;
+            evidence: components["schemas"]["Evidence"][];
+        };
+        /** @description Calculated from the notated score; not catalogue data and not a tonal analysis. */
+        MusicXmlAnalysis: {
+            url: string;
+            /** @enum {string} */
+            basis: "calculated";
+            caveat: string;
+            keySignatures: {
+                label?: string;
+                fifths?: number;
+                mode?: string | null;
+            }[];
+            parts: {
+                id?: string;
+                name?: string;
+                vocal?: boolean;
+                range?: {
+                    lowest?: string;
+                    highest?: string;
+                    lowestMidi?: number;
+                    highestMidi?: number;
+                } | null;
+            }[];
+        };
+        /** @description The fields of a SearchResult plus what Georgio found out. */
+        GeorgioResult: {
+            source: components["schemas"]["SearchSourceCode"];
+            title: string;
+            composer: string | null;
+            catalogueNumber: string | null;
+            pageUrl: string | null;
+            workId: number | null;
+            licence: string | null;
+            attribution: string | null;
+            files: components["schemas"]["ScoreFile"][];
+            filesListed: boolean;
+            alsoAt: components["schemas"]["SearchResultLocation"][];
+            /**
+             * @description `part`: the request is a part of this work (e.g. an aria of this opera); `mention`: the source notes mention it.
+             * @enum {string}
+             */
+            matchType: "work" | "part" | "mention" | "search-hit" | "search-hit-without-details";
+            matchedParts: components["schemas"]["WorkPart"][];
+            mentions: components["schemas"]["Evidence"][];
+            criteria: {
+                criterion: string;
+                /** @enum {string} */
+                status: "match" | "mismatch" | "unknown";
+                /** @enum {string|null} */
+                basis: "catalogue" | "calculated" | null;
+            }[];
+            details: components["schemas"]["WorkRecord"] | null;
+            calculated: components["schemas"]["MusicXmlAnalysis"] | null;
+        };
+        /** @description One loop iteration. Inputs contain only the query, sources, filters or a public page URL. */
+        GeorgioAgentStep: {
+            step: number;
+            /** @enum {string} */
+            tool: "search_scores" | "search_movements" | "get_work_metadata" | "get_parent_work" | "get_available_editions" | "analyze_musicxml_metadata";
+            /** @description The tool input (query, sources, filters or a public page URL). */
+            input: {
+                [key: string]: unknown;
+            };
+            /** @description Why Georgio chose this action. */
+            reason: string;
+            /** @description What came back, summarized (or "source busy", "failed: ..."). */
+            observation: string;
+            durationMs: number;
+        };
+        /** @description The bounded agent loop: observe, decide, call one tool, evaluate, repeat. */
+        GeorgioAgentRun: {
+            steps: components["schemas"]["GeorgioAgentStep"][];
+            /** @enum {string} */
+            stopReason: "success" | "no-more-actions" | "step-limit" | "time-budget" | "needs-input";
+            stopNote?: string | null;
+            maxSteps: number;
+            timeBudgetMs: number;
+        };
+        GeorgioSearchResponse: {
+            agent: components["schemas"]["GeorgioAgentRun"];
+            query: string;
+            /** @description How the request was understood (deterministic). `searchText` is what the catalogues were asked. */
+            interpretation: {
+                searchText?: string | null;
+                title?: string | null;
+                keywords?: string[];
+                composer?: string | null;
+                contributor?: {
+                    role?: string;
+                    name?: string;
+                } | null;
+                catalogueNumber?: string | null;
+                genres?: string[];
+                voices?: string[];
+                instruments?: string[];
+                periods?: string[];
+                versionKinds?: string[];
+                key?: {
+                    label?: string;
+                } | null;
+                aCappella?: boolean;
+            };
+            results: components["schemas"]["GeorgioResult"][];
+            sources: components["schemas"]["SearchSourceStatus"][];
+            notes: string[];
+        };
+        /** @description The musical requirements of the conversation so far (validated vocabulary ids). */
+        GeorgioConstraints: {
+            /** @description A work, aria, movement or song title. */
+            title?: string | null;
+            /** @description The larger work (opera, oratorio, cycle). */
+            workTitle?: string | null;
+            composer?: string | null;
+            catalogueNumber?: string | null;
+            genres?: string[];
+            voices?: string[];
+            periods?: string[];
+            instruments?: string[];
+            /** @description Not documented by the sources; never used as a filter. */
+            character?: string[];
+            language?: string | null;
+            key?: string | null;
+            /** @enum {string|null} */
+            difficulty?: "easy" | "moderate" | "advanced" | null;
+            /** @enum {string|null} */
+            versionKind?: "original" | "arrangement" | "transcription" | "vocal-score" | "reduction" | null;
+            freeScoresOnly?: boolean;
+        };
+        /** @description Bounded conversation state, returned by the server and sent back with the next message. */
+        GeorgioConversationState: {
+            constraints?: components["schemas"]["GeorgioConstraints"];
+            lastResults?: {
+                ref?: number;
+                title?: string;
+                composer?: string | null;
+                source?: components["schemas"]["SearchSourceCode"];
+                pageUrl?: string | null;
+                workId?: number | null;
+            }[];
+            history?: {
+                /** @enum {string} */
+                role: "user" | "georgio";
+                text: string;
+            }[];
+            asked?: string[];
+            /**
+             * @description Georgio asked which earlier result is meant; the next message answers.
+             * @enum {string|null}
+             */
+            pending?: "choose-result" | null;
+        };
+        GeorgioChatRequest: {
+            message: string;
+            sources?: components["schemas"]["SearchSourceCode"][];
+            state?: components["schemas"]["GeorgioConversationState"];
+        };
+        GeorgioChatResponse: {
+            /** @description Georgio's answer. Built from verified results only. */
+            reply: string;
+            highlights: {
+                ref: number;
+                why: string;
+            }[];
+            clarification: null | {
+                question: string;
+                options: string[];
+                /** @description `false`: optional; the search already ran. */
+                blocking: boolean;
+            };
+            /** @description What the sources cannot establish (character, difficulty ...). */
+            notes: string[];
+            results: components["schemas"]["GeorgioResult"][];
+            agent: null | components["schemas"]["GeorgioAgentRun"];
+            /** @enum {string} */
+            understoodBy: "language-model" | "rules";
+            languageModel: {
+                model: string | null;
+                /** @enum {string} */
+                status: "used" | "not-configured" | "quota" | "rate-limited" | "timeout" | "unavailable" | "bad-response";
+            };
+            constraints: components["schemas"]["GeorgioConstraints"];
+            changes: string[];
+            state: components["schemas"]["GeorgioConversationState"];
         };
         /** @description A source of works. */
         Source: {
@@ -1407,6 +1853,20 @@ export interface components {
         /** @description Number of matching works to skip before the page starts. */
         Offset: number;
         /**
+         * @description Words to search for in titles, composers (and, for OpenScore Lieder, collection and lyricist).
+         * @example erlkönig
+         */
+        SearchQuery: string;
+        /**
+         * @description Comma-separated sources to search. Default all.
+         * @example local,openscore-lieder
+         */
+        SearchSources: string;
+        /** @description Maximum number of results per source. */
+        SearchLimit: number;
+        /** @description Page number, applied to every source (offset = (page - 1) × limit). */
+        SearchPage: number;
+        /**
          * @description Identifier of the work.
          * @example 3
          */
@@ -1422,7 +1882,7 @@ export interface components {
         SubmissionId: components["schemas"]["Id"];
         /** @description Identifier of a user. */
         UserId: components["schemas"]["Id"];
-        /** @description Relative path in this application to return to after sign-in. Must start with a single `/`; anything else is replaced by `/`. */
+        /** @description Relative path in this application to return to after sign-in (default `/`). Must start with a single `/` (not `//` or `/\`); other values are rejected with `400`. */
         ReturnTo: string;
         /** @description Only submissions in this status. */
         SubmissionStatusFilter: components["schemas"]["SubmissionStatus"];
@@ -1577,6 +2037,115 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    searchCatalogues: {
+        parameters: {
+            query: {
+                /**
+                 * @description Words to search for in titles, composers (and, for OpenScore Lieder, collection and lyricist).
+                 * @example erlkönig
+                 */
+                q: components["parameters"]["SearchQuery"];
+                /**
+                 * @description Comma-separated sources to search. Default all.
+                 * @example local,openscore-lieder
+                 */
+                sources?: components["parameters"]["SearchSources"];
+                /** @description Maximum number of results per source. */
+                limit?: components["parameters"]["SearchLimit"];
+                /** @description Page number, applied to every source (offset = (page - 1) × limit). */
+                page?: components["parameters"]["SearchPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Combined results and the status of every searched source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    georgioSearch: {
+        parameters: {
+            query: {
+                /**
+                 * @description Words to search for in titles, composers (and, for OpenScore Lieder, collection and lyricist).
+                 * @example erlkönig
+                 */
+                q: components["parameters"]["SearchQuery"];
+                /**
+                 * @description Comma-separated sources to search. Default all.
+                 * @example local,openscore-lieder
+                 */
+                sources?: components["parameters"]["SearchSources"];
+                composer?: string;
+                genre?: string;
+                voice?: string;
+                instrument?: string;
+                /** @example D minor */
+                key?: string;
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Interpretation, results with details and evidence, and source statuses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeorgioSearchResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    georgioChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeorgioChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Georgio's answer (JSON), or the event stream when requested. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeorgioChatResponse"];
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listWorkFiles: {
         parameters: {
             query?: never;
@@ -1629,7 +2198,7 @@ export interface operations {
     startGoogleSignIn: {
         parameters: {
             query?: {
-                /** @description Relative path in this application to return to after sign-in. Must start with a single `/`; anything else is replaced by `/`. */
+                /** @description Relative path in this application to return to after sign-in (default `/`). Must start with a single `/` (not `//` or `/\`); other values are rejected with `400`. */
                 returnTo?: components["parameters"]["ReturnTo"];
             };
             header?: never;

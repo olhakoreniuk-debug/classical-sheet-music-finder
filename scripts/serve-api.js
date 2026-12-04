@@ -2,19 +2,17 @@
 // Reads configuration, creates the PostgreSQL adapters, binds them to the core
 // use cases and starts Express. Never prints credentials.
 //
-// Configuration (.env):
-//   API_HOST              default 127.0.0.1 (loopback only, ADR-0003)
-//   API_PORT              default 3000
-//   API_WRITES_ENABLED    'true' to allow POST /works (default: writes disabled)
-//   API_ALLOWED_ORIGINS   extra origins allowed to write, comma-separated
-//                         (e.g. the Vite dev server http://localhost:5173)
+// Configuration (.env locally, platform variables in production):
+//   API_HOST, API_PORT/PORT, API_WRITES_ENABLED, API_ALLOWED_ORIGINS,
+//   TRUST_PROXY, FRONTEND_DIST_DIR   see src/web/apiConfig.js
+//   DATABASE_URL (pooled) or POSTGRES_*   see src/adapters/postgres/db.js
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OIDC_REDIRECT_URI
 //                         Google sign-in (ADR-0008); all empty = sign-in off
 
 import { generateToken, hashSecret } from '../src/adapters/crypto/secretHasher.js';
 import { readGoogleConfig } from '../src/adapters/google/config.js';
 import { createGoogleIdentityProvider } from '../src/adapters/google/googleIdentityProvider.js';
-import { createPool, readDbConfig } from '../src/adapters/postgres/db.js';
+import { createPool, resolveDbConfig } from '../src/adapters/postgres/db.js';
 import { createPostgresIdentityRepository } from '../src/adapters/postgres/identityRepository.js';
 import {
   createPostgresSourceQueries,
@@ -25,39 +23,59 @@ import { createWork } from '../src/core/catalog/createWork.js';
 import { getWork } from '../src/core/catalog/getWork.js';
 import { listSources } from '../src/core/catalog/listSources.js';
 import { listWorks } from '../src/core/catalog/listWorks.js';
+import { searchCatalogues } from '../src/core/search/searchCatalogues.js';
+import { createImslpGate, createImslpSearch } from '../src/adapters/imslp/imslpSearch.js';
+import { createImslpWorkPages } from '../src/adapters/imslp/imslpWorkPage.js';
+import { createMusicXmlAnalyzer } from '../src/adapters/musicxml/musicXmlFiles.js';
+import { runGeorgioAgent } from '../src/core/georgio/agentLoop.js';
+import { runConversationTurn } from '../src/core/georgio/conversation.js';
+import { createChatModel, readChatModelConfig } from '../src/adapters/llm/chatModel.js';
+import { createLiederCatalog } from '../src/adapters/openscore/liederCatalog.js';
+import { readApiConfig } from '../src/web/apiConfig.js';
 import { loadContract } from '../src/web/contract.js';
 import { createApp } from '../src/web/createApp.js';
 import { createIdempotencyStore } from '../src/web/idempotency.js';
 
-function readApiConfig(env) {
-  const host = env.API_HOST?.trim() || '127.0.0.1';
-  const portText = env.API_PORT?.trim() || '3000';
-  const port = Number(portText);
-  if (!/^\d+$/.test(portText) || port < 1 || port > 65_535) throw new Error('Invalid API_PORT: must be 1-65535.');
-  const own = [`http://${host}:${port}`, `http://localhost:${port}`, `http://127.0.0.1:${port}`];
-  const extra = (env.API_ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
-  return {
-    host,
-    port,
-    writesEnabled: env.API_WRITES_ENABLED?.trim().toLowerCase() === 'true',
-    allowedOrigins: [...new Set([...own, ...extra])],
-  };
-}
-
 const config = readApiConfig(process.env);
 const googleConfig = readGoogleConfig(process.env);
-const pool = createPool(readDbConfig(), { max: 10 });
+const pool = createPool(resolveDbConfig(process.env, 'pooled'), { max: 10 });
 const ports = {
   workQueries: createPostgresWorkQueries(pool),
   workCommands: createPostgresWorkCommands(pool),
   sourceQueries: createPostgresSourceQueries(pool),
 };
+// Live external catalogues for discovery search (read-only; nothing is imported).
+// One IMSLP crawl-delay gate for every IMSLP request of this process.
+const imslpGate = createImslpGate();
+const lieder = createLiederCatalog();
+const externalSources = [createImslpSearch({ gate: imslpGate }), lieder];
+// 007 Georgio (deterministic deep search; no AI model, nothing imported).
+const georgioDeps = {
+  listLocalWorks: (c) => listWorks(ports, c),
+  externalSources,
+  workDetails: { imslp: createImslpWorkPages({ gate: imslpGate }), 'openscore-lieder': lieder },
+  musicXml: createMusicXmlAnalyzer(),
+  logger: console,
+};
+// Free-tier language model for conversations (server-side key only; optional).
+const chatModelConfig = readChatModelConfig(process.env);
+const languageModel = createChatModel(chatModelConfig);
 const app = createApp({
   useCases: {
     listWorks: (criteria) => listWorks(ports, criteria),
     getWork: (workId) => getWork(ports, workId),
     createWork: (input) => createWork(ports, input),
     listSources: () => listSources(ports),
+    georgioSearch: (request) => runGeorgioAgent(georgioDeps, request),
+    georgioChat: (body, options) => runConversationTurn(
+      { ...georgioDeps, languageModel },
+      { message: body.message, state: body.state, sources: body.sources },
+      options,
+    ),
+    searchCatalogues: (criteria) => searchCatalogues(
+      { listLocalWorks: (c) => listWorks(ports, c), externalSources, logger: console },
+      criteria,
+    ),
   },
   contract: await loadContract(new URL('../openapi.yaml', import.meta.url)),
   idempotency: createIdempotencyStore(),
@@ -71,7 +89,8 @@ const app = createApp({
 const server = app.listen(config.port, config.host, () => {
   console.log(
     `API listening on http://${config.host}:${config.port}/api/v1 (writes ${config.writesEnabled ? 'enabled' : 'disabled'}, `
-      + `Google sign-in ${googleConfig ? 'enabled' : 'not configured'})`,
+      + `Google sign-in ${googleConfig ? 'enabled' : 'not configured'}, `
+      + `Georgio language model ${languageModel.available ? chatModelConfig.model : 'not configured (built-in rules)'})`,
   );
 });
 

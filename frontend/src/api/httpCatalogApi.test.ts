@@ -54,3 +54,28 @@ describe('HTTP catalog API', () => {
     expect(error.problem?.title).toBe('Bad Gateway');
   });
 });
+
+describe('georgioChat (Server-Sent Events)', () => {
+  const sse = (chunks: string[], status = 200) => new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
+    },
+  }), { status, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+
+  it('reports progress events and returns the result, even when events are split across chunks', async () => {
+    const fetchFn = vi.fn(async () => sse(['event: progress\ndata: {"stage":"understanding","detail":null}\n\nevent: prog', 'ress\ndata: {"stage":"searching","detail":"x"}\n\n', 'event: result\ndata: {"reply":"done"}\n\n']));
+    const progress: string[] = [];
+    const result = await createHttpCatalogApi({ fetchFn }).georgioChat({ message: 'hi' }, { onProgress: (p) => progress.push(p.stage) });
+    expect(progress).toEqual(['understanding', 'searching']);
+    expect(result).toEqual({ reply: 'done' });
+    expect(fetchFn).toHaveBeenCalledWith('/api/v1/georgio/chat', expect.objectContaining({ method: 'POST', body: '{"message":"hi"}' }));
+  });
+
+  it('turns an error event into an ApiError and a cut stream into a network error', async () => {
+    const failing = createHttpCatalogApi({ fetchFn: async () => sse(['event: error\ndata: {"title":"Georgio could not finish this request.","status":500}\n\n']) });
+    await expect(failing.georgioChat({ message: 'hi' })).rejects.toBeInstanceOf(ApiError);
+    const cut = createHttpCatalogApi({ fetchFn: async () => sse(['event: progress\ndata: {"stage":"searching","detail":null}\n\n']) });
+    await expect(cut.georgioChat({ message: 'hi' })).rejects.toMatchObject({ kind: 'network' });
+  });
+});

@@ -10,7 +10,7 @@
 // Exit codes: 0 done (or nothing to change), 1 failed, 2 usage error.
 
 import { parseArgs } from 'node:util';
-import { createPool, readDbConfig } from '../src/adapters/postgres/db.js';
+import { createPool, resolveDbConfig } from '../src/adapters/postgres/db.js';
 import { createPostgresIdentityRepository } from '../src/adapters/postgres/identityRepository.js';
 import { setAdminRole } from '../src/core/auth/adminRole.js';
 import { LastAdminError, UserNotFoundError } from '../src/core/errors.js';
@@ -43,7 +43,7 @@ async function main() {
     return 2;
   }
 
-  const pool = createPool(readDbConfig(), { max: 1 });
+  const pool = createPool(resolveDbConfig(process.env, 'direct'), { max: 1 });
   try {
     const { user, changed } = await setAdminRole({ identityRepository: createPostgresIdentityRepository(pool) }, options.who, options.role);
     const name = `${user.displayName} (user ${user.id})`;

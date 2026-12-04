@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readDbConfig, withTransaction } from '../src/adapters/postgres/db.js';
+import { readDbConfig, resolveDbConfig, withTransaction } from '../src/adapters/postgres/db.js';
 import {
   savePage,
   startImportRun,
@@ -105,6 +105,41 @@ test('readDbConfig rejects an invalid port without leaking the password', () => 
       return true;
     });
   }
+});
+
+// ---------- resolveDbConfig (pooled / direct URLs) ----------
+
+const POOLED = 'postgresql://app:url-secret-value@ep-x-pooler.eu-central-1.aws.neon.tech/db?sslmode=verify-full';
+const DIRECT = 'postgresql://app:url-secret-value@ep-x.eu-central-1.aws.neon.tech/db?sslmode=verify-full';
+
+test('resolveDbConfig falls back to the local POSTGRES_* settings', () => {
+  assert.deepEqual(resolveDbConfig(validEnv, 'pooled'), readDbConfig(validEnv));
+  assert.deepEqual(resolveDbConfig(validEnv, 'direct'), readDbConfig(validEnv));
+});
+
+test('resolveDbConfig uses DATABASE_URL for pooled and DATABASE_DIRECT_URL for direct', () => {
+  const env = { DATABASE_URL: POOLED, DATABASE_DIRECT_URL: DIRECT };
+  assert.deepEqual(resolveDbConfig(env, 'pooled'), { connectionString: POOLED });
+  assert.deepEqual(resolveDbConfig(env, 'direct'), { connectionString: DIRECT });
+});
+
+test('resolveDbConfig never uses the pooled URL for direct work', () => {
+  assert.throws(() => resolveDbConfig({ DATABASE_URL: POOLED }, 'direct'), /DATABASE_DIRECT_URL/);
+});
+
+test('resolveDbConfig requires sslmode=verify-full for remote hosts, without leaking the URL', () => {
+  for (const url of [POOLED.replace('verify-full', 'require'), POOLED.replace('?sslmode=verify-full', ''), 'mysql://a:url-secret-value@h/db', 'not a url url-secret-value']) {
+    assert.throws(() => resolveDbConfig({ DATABASE_URL: url }, 'pooled'), (error) => {
+      assert.match(error.message, /DATABASE_URL/);
+      assert.doesNotMatch(error.message, /url-secret-value/);
+      return true;
+    });
+  }
+});
+
+test('resolveDbConfig allows a local URL without TLS', () => {
+  const url = 'postgres://u:p@localhost:5432/db';
+  assert.deepEqual(resolveDbConfig({ DATABASE_URL: url }, 'pooled'), { connectionString: url });
 });
 
 // ---------- withTransaction ----------
