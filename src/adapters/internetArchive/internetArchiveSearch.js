@@ -109,6 +109,19 @@ export function parseCreator(raw) {
   return name ? { name, role } : null;
 }
 
+/**
+ * Only the physical-description clause of a record ("1 vocal score (228 p.) ; 26 x 35 cm"),
+ * never the notes or HTML around it (descriptions are often HTML with long notes).
+ */
+export function physicalDescription(descriptions) {
+  for (const raw of descriptions) {
+    const plain = cleanText(String(raw).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' '));
+    const match = plain && /\d+\s+(?:vocal |full |study |miniature |piano |chorus |choral |close |pocket )?scores?\s*\([^)]*\b(?:p\.|pages?|leaves)[^)]*\)(?:\s*;\s*[\dx ]+cm\.?)?/i.exec(plain);
+    if (match) return cleanText(match[0]);
+  }
+  return null;
+}
+
 /** Download URL for a file name listed in the metadata (each path segment encoded). */
 export function downloadUrl(identifier, fileName) {
   return `${DOWNLOAD}${encodeURIComponent(identifier)}/${fileName.split('/').map(encodeURIComponent).join('/')}`;
@@ -217,7 +230,7 @@ export function toScoreItem(doc, metadataResponse, { terms = [] } = {}) {
   // otherwise the names are listed as creators without roles.
   const composer = mirror?.composer ?? creators.find((c) => c.role === 'composer')?.name ?? null;
   const descriptions = list(meta.description).map((d) => cleanText(d)).filter(Boolean);
-  const physical = descriptions.find((d) => PHYSICAL_SCORE.test(d));
+  const physical = physicalDescription(descriptions);
   const text = `${title} ${subjects} ${descriptions.join(' ')}`;
   // A collection, or a volume whose title does not name the searched work (e.g. "Opera arias").
   const namesWork = !terms.length || hits(terms, `${title} ${imslpTitle}`) > 0;

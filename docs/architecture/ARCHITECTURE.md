@@ -83,6 +83,11 @@ Read the diagram from top to bottom:
    Internet Archive live through the `ExternalCatalogSearch` port
    (`src/adapters/europeana/`, `src/adapters/internetArchive/`); nothing from
    them is imported or stored.
+6. **MCP (second driving side)**: `scripts/serve-mcp.js` serves the read-only
+   score operations (`src/core/scores/scoreOperations.js`, built on the same
+   federated search) to AI clients over stdio, through the MCP adapter in
+   `src/adapters/mcp/`. A separate process from the REST API; see
+   [docs/MCP.md](../MCP.md).
 
 ### Planned folder layout
 

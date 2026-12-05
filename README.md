@@ -27,6 +27,7 @@ fetches, cleans and safely stores the data.
 - [Inspecting the data with SQL](#inspecting-the-data-with-sql)
 - [How the importer stays safe](#how-the-importer-stays-safe)
 - [Where the data lives](#where-the-data-lives)
+- [Classical Sheet Music MCP (AI clients)](#classical-sheet-music-mcp-ai-clients)
 - [Europeana (third external source)](#europeana-third-external-source)
 - [Internet Archive (fourth external source)](#internet-archive-fourth-external-source)
 - [007 Georgio's language model (GroqCloud)](#007-georgios-language-model-groqcloud)
@@ -577,6 +578,24 @@ Grant the first admin after that person has signed in once:
 mise exec -- npm run user:grant-admin -- --google-sub <subject>   # or --user-id <id>
 mise exec -- npm run user:grant-admin -- --user-id <id> --revoke  # remove admin (never the last one)
 ```
+
+## Classical Sheet Music MCP (AI clients)
+
+A local, read-only [Model Context Protocol](https://modelcontextprotocol.io) server lets AI clients such as
+Claude Code use the score search. It reuses the same federated search as the website (all five sources,
+de-duplication, access classification) and does not need the Groq key.
+
+- Tools: `search_scores`, `get_score_details`, `get_score_access`, `list_sources`, `check_source_health`
+  (validated inputs, output schemas, text plus structured results).
+- Resources `scores://sources` and `scores://help`; five research playbooks as MCP prompts.
+- Start it by hand with `mise exec -- npm run mcp` (stdio). Claude Code picks it up from the committed
+  `.mcp.json` after you approve it.
+- Database access is read-only at the PostgreSQL level: the local catalogue is used only through a
+  dedicated SELECT-only role in `MCP_DATABASE_URL`, verified before first use, with every statement in a
+  READ ONLY transaction. The application's database credentials are never used; without such a role the
+  server works with the four external sources. The role is set up manually (instructions in the docs).
+
+Full documentation, setup on Windows and the test commands: [docs/MCP.md](docs/MCP.md).
 
 ## Europeana (third external source)
 
