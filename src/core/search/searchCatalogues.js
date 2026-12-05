@@ -5,7 +5,7 @@
 // (ExternalCatalogSearch, see ports.js), so this use case is the stable entry
 // point for the web API and for a future AI agent or MCP tool alike.
 
-export const SEARCH_SOURCES = ['local', 'imslp', 'openscore-lieder', 'europeana'];
+export const SEARCH_SOURCES = ['local', 'imslp', 'openscore-lieder', 'europeana', 'internet-archive'];
 export const DEFAULT_SEARCH_LIMIT = 10;
 export const MAX_SEARCH_LIMIT = 20;
 export const MAX_SEARCH_PAGE = 50;
@@ -99,13 +99,17 @@ export function normalizeResult(source, item) {
     ...(item.institution ? { institution: cleanText(item.institution) } : {}),
     ...(item.documentType ? { documentType: cleanText(item.documentType) } : {}),
     ...(item.date ? { date: cleanText(item.date) } : {}),
+    ...(item.edition ? { edition: cleanText(item.edition) } : {}),
+    ...(item.format ? { format: cleanText(item.format) } : {}),
+    ...(item.mirrorOf ? { mirrorOf: item.mirrorOf } : {}),
     ...(item.access ? { access: { status: item.access.status, label: item.access.label, url: item.access.url } } : {}),
   };
 }
 
 /**
  * Merges results that are reliably the same work:
- *  1. the same page URL (e.g. a local work imported from IMSLP and the live IMSLP hit);
+ *  1. the same page URL (e.g. a local work imported from IMSLP and the live IMSLP hit),
+ *     including a mirror's `mirrorOf` page (the Internet Archive's IMSLP mirror);
  *  2. the same normalized title AND composer (both present);
  *  3. the same composer AND thematic catalogue number (D.328, BWV 1007; not Op.).
  * Only results from different sources are merged. The first occurrence wins
@@ -125,7 +129,9 @@ export function deduplicate(results) {
     const catalogue = composer && thematic ? `${thematic}|${composer}` : null;
     // An aggregator's record of another source's page (e.g. Europeana's copy of an IMSLP record).
     const original = result.access && result.access.status !== 'record' ? pageKey(result.access.url) : null;
-    const existing = [byPage.get(page), byPage.get(original), byWork.get(work), byCatalogue.get(catalogue)]
+    // A mirror's copy of another source's page (e.g. the Internet Archive's IMSLP mirror).
+    const mirrored = pageKey(result.mirrorOf);
+    const existing = [byPage.get(page), byPage.get(original), byPage.get(mirrored), byWork.get(work), byCatalogue.get(catalogue)]
       // One partner per source: two pages of the same source stay separate results.
       .find((candidate) => candidate && candidate.source !== result.source
         && !candidate.alsoAt.some((other) => other.source === result.source));

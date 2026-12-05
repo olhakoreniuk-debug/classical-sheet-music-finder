@@ -223,6 +223,7 @@ export function createMockCatalogApi(config: MockCatalogApiConfig = {}): Catalog
           { source: 'imslp', name: 'IMSLP', status: 'skipped', returned: 0, hasMore: false },
           { source: 'openscore-lieder', name: 'OpenScore Lieder', status: 'skipped', returned: 0, hasMore: false },
           { source: 'europeana', name: 'Europeana', status: 'skipped', returned: 0, hasMore: false },
+          { source: 'internet-archive', name: 'Internet Archive', status: 'skipped', returned: 0, hasMore: false },
         ],
       };
     },

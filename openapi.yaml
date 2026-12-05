@@ -1651,8 +1651,8 @@ components:
       required: false
       schema:
         type: string
-        pattern: '^(local|imslp|openscore-lieder|europeana)(,(local|imslp|openscore-lieder|europeana))*$'
-        default: local,imslp,openscore-lieder,europeana
+        pattern: '^(local|imslp|openscore-lieder|europeana|internet-archive)(,(local|imslp|openscore-lieder|europeana|internet-archive))*$'
+        default: local,imslp,openscore-lieder,europeana,internet-archive
       example: local,openscore-lieder
     SearchLimit:
       name: limit
@@ -1786,7 +1786,8 @@ components:
         - imslp
         - openscore-lieder
         - europeana
-      description: '`local` is this catalogue (Neon); the others are searched live. `europeana` needs the server-side EUROPEANA_API_KEY.'
+        - internet-archive
+      description: '`local` is this catalogue (Neon); the others are searched live. `europeana` needs the server-side EUROPEANA_API_KEY; `internet-archive` needs no key.'
     ScoreFile:
       type: object
       description: A score file published by the source. Links point to the source; nothing is converted or re-hosted.
@@ -1859,10 +1860,13 @@ components:
           type: array
           maxItems: 4
           items: { type: string }
-          description: 'Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only.'
+          description: 'Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana and Internet Archive.'
         institution: { type: string, description: The holding institution (data provider). }
         documentType: { type: string, description: 'From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score".' }
         date: { type: string }
+        edition: { type: string, description: 'Publisher and physical description from the record, e.g. "Novello · 1 vocal score (viii, 87 p.)". Internet Archive.' }
+        format: { type: string, description: 'What the access link opens, e.g. "PDF (original upload)", "Page images (archive viewer)". Internet Archive.' }
+        mirrorOf: { type: string, format: uri, description: 'The original record this item copies (e.g. the IMSLP page an Internet Archive mirror was made from).' }
         access:
           type: object
           description: |
@@ -2043,10 +2047,13 @@ components:
           type: array
           maxItems: 4
           items: { type: string }
-          description: 'Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only.'
+          description: 'Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana and Internet Archive.'
         institution: { type: string, description: The holding institution (data provider). }
         documentType: { type: string, description: 'From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score".' }
         date: { type: string }
+        edition: { type: string, description: 'Publisher and physical description from the record, e.g. "Novello · 1 vocal score (viii, 87 p.)". Internet Archive.' }
+        format: { type: string, description: 'What the access link opens, e.g. "PDF (original upload)", "Page images (archive viewer)". Internet Archive.' }
+        mirrorOf: { type: string, format: uri, description: 'The original record this item copies (e.g. the IMSLP page an Internet Archive mirror was made from).' }
         access:
           type: object
           description: |

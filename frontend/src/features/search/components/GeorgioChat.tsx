@@ -36,7 +36,7 @@ const MATCH: Record<GeorgioResult['matchType'], string> = {
   work: 'Matching work', part: 'Contains the requested piece', mention: 'Mentioned in the source notes',
   'search-hit': 'Catalogue search hit', 'search-hit-without-details': 'Catalogue search hit',
 };
-const SOURCE: Record<string, string> = { local: 'This catalogue', imslp: 'IMSLP', 'openscore-lieder': 'OpenScore Lieder', europeana: 'Europeana' };
+const SOURCE: Record<string, string> = { local: 'This catalogue', imslp: 'IMSLP', 'openscore-lieder': 'OpenScore Lieder', europeana: 'Europeana', 'internet-archive': 'Internet Archive' };
 const EXAMPLES = [
   'A dramatic Italian Baroque aria for lyric soprano, with free sheet music',
   'Where does the aria “Sposa son disprezzata” come from?',
@@ -99,8 +99,14 @@ function ChatResult({ result, n }: { result: GeorgioResult; n: number }) {
         {notation.map((f) => <a key={f.url} href={f.url} rel="noopener noreferrer" download>{f.format.toUpperCase()}</a>)}
         {result.access && result.access.url !== result.pageUrl && <a href={result.access.url} target="_blank" rel="noopener noreferrer">{result.access.label}</a>}
       </p>
-      {result.access?.status === 'record' && <p className={styles.small}>Archival record only: no digital notation is available online.</p>}
-      {result.licence && result.source === 'europeana' && <p className={styles.small}>{result.licence} · {result.attribution}</p>}
+      {result.access?.status === 'record' && (
+        <p className={styles.small}>
+          {result.source === 'internet-archive'
+            ? 'Restricted scan (lending library): no download is offered.'
+            : 'Archival record only: no digital notation is available online.'}
+        </p>
+      )}
+      {result.licence && (result.source === 'europeana' || result.source === 'internet-archive') && <p className={styles.small}>{result.licence} · {result.attribution}</p>}
       {result.details && (
         <details className={styles.details}>
           <summary>Details and editions</summary>

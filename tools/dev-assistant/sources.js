@@ -10,10 +10,14 @@
 //   configured(env)  optional: false = not configured (a limitation, not an outage)
 //   rawHeaders(env)  optional: headers for the raw probe (e.g. the API key header; never printed)
 //   requireComposer  optional (default true): false if the source lists creators without roles
+//   rawJson          optional: the raw probe must return valid JSON; rawShape(body) names an unexpected shape
+//   itemProblems(item)  optional: source-specific record checks (e.g. access and link formats)
+//   checkLinks       optional: HEAD-check the first "Download PDF" link (headers only)
 
 import { createImslpSearch } from '../../src/adapters/imslp/imslpSearch.js';
 import { createLiederCatalog } from '../../src/adapters/openscore/liederCatalog.js';
 import { EUROPEANA_SEARCH_URL, createEuropeanaSearch } from '../../src/adapters/europeana/europeanaSearch.js';
+import { IA_SEARCH_URL, createInternetArchiveSearch } from '../../src/adapters/internetArchive/internetArchiveSearch.js';
 
 export const SOURCE_CHECKS = {
   imslp: {
@@ -42,6 +46,28 @@ export const SOURCE_CHECKS = {
     configured: (env = {}) => Boolean(env.EUROPEANA_API_KEY?.trim()),
     requireComposer: false,
     expectHost: 'www.europeana.eu',
+  },
+  'internet-archive': {
+    code: 'internet-archive',
+    name: 'Internet Archive',
+    probe: 'Purcell Dido and Aeneas',
+    create: () => createInternetArchiveSearch(),
+    // Public API, no key (so no configured() check).
+    rawUrl: `${IA_SEARCH_URL}?q=${encodeURIComponent('Purcell AND mediatype:texts')}&fl%5B%5D=identifier&rows=1&output=json`,
+    rawJson: true,
+    rawShape: (body) => (Array.isArray(body?.response?.docs) ? null : 'the search response has no response.docs list'),
+    requireComposer: false,
+    expectHost: 'archive.org',
+    itemProblems: (item) => {
+      const problems = [];
+      const access = item?.access;
+      if (!access) return ['missing access status'];
+      if (access.status === 'pdf' && !/^https:\/\/archive\.org\/download\/[^/]+\/.+\.pdf$/i.test(access.url)) problems.push('PDF link not in the documented download form');
+      if (access.status !== 'pdf' && (item.files ?? []).length) problems.push('files listed without a verified PDF');
+      for (const file of item.files ?? []) if (file.format !== 'pdf') problems.push(`unexpected file format (${file.format})`);
+      return problems;
+    },
+    checkLinks: true,
   },
 };
 

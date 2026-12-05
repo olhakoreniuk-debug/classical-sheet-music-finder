@@ -27,6 +27,8 @@ fetches, cleans and safely stores the data.
 - [Inspecting the data with SQL](#inspecting-the-data-with-sql)
 - [How the importer stays safe](#how-the-importer-stays-safe)
 - [Where the data lives](#where-the-data-lives)
+- [Europeana (third external source)](#europeana-third-external-source)
+- [Internet Archive (fourth external source)](#internet-archive-fourth-external-source)
 - [Limitations and future work](#limitations-and-future-work)
 - [Data source](#data-source)
 
@@ -612,6 +614,55 @@ mise exec -- npm run agent:dev -- --task integrations          # live: checks al
 ```
 
 After deployment, open Discover, search for "Purcell Dido and Aeneas" and check that Europeana results appear with an institution, rights and an access label. On the server, `npm run agent:dev -- --task integrations` diagnoses authentication (401/403), rate limiting (429) and outages specifically for Europeana.
+
+## Internet Archive (fourth external source)
+
+The [Internet Archive](https://archive.org) holds digitised university-library scores, IMSLP mirrors and user uploads, alongside a far larger number of recordings, videos and books. Discover and 007 Georgio search it live (`src/adapters/internetArchive/internetArchiveSearch.js`); nothing is imported or stored.
+
+**No API key is needed.** Both APIs are public and read-only: [Advanced Search](https://archive.org/advancedsearch.php) (`GET https://archive.org/advancedsearch.php`) and the [Metadata API](https://archive.org/developers/md-read.html) (`GET https://archive.org/metadata/{identifier}`). There is no credential to create, no environment variable to set and no "not configured" state.
+
+**Search strategy (two stages, verified against live responses on 05/12/2026).**
+
+1. *Search.* A plain query returns mostly recordings and videos (for "Purcell Dido and Aeneas", 131 items of every media type). The adapter therefore asks for `mediatype:texts AND subject:(score OR scores OR "vocal scores" OR "sheet music" OR partitur …)`, removes Lucene syntax from the user's words, requests at most 20 rows per page and caches results for 10 minutes. `mediatype:texts` alone is not proof: it also covers books about music.
+2. *Metadata verification.* For each candidate, the Metadata API record is read (at most 4 requests at a time, 8 s timeout, cached for an hour). An item is kept only with notation evidence in its own record: a score subject heading ("Operas -- Vocal scores with piano", "Scores featuring the voice"), a physical description ("1 vocal score (viii, 87 p.)") or the IMSLP mirror collection. A title alone never qualifies. Items whose own title says libretto, programme, discography or biography are dropped. A "Libretto" *subject* alone does not reject a vocal score: Novello's St Matthew Passion is catalogued under both.
+
+**PDF verification and access.** Download links are built only from file names listed in the item's metadata, in the documented form `https://archive.org/download/{identifier}/{file}`, with every path segment URL-encoded. No PDF is opened or downloaded at search time.
+
+| Label | Meaning |
+|---|---|
+| Download PDF | The item is open and its metadata lists a non-private PDF ("Image Container PDF" original upload preferred, otherwise the archive's derived "Text PDF"). The result shows whether it is the original upload or a derivative. In an upload of many separate PDFs, only a file named after the search is offered (for "Schubert Winterreise", `#024 Schubert - Winterreise, op. 89.pdf` in "Lea Pocket Scores"); otherwise the item page is shown. |
+| View digital score | Open page images (archive viewer) but no open PDF. |
+| View at source | The item page only: the metadata could not be read, or a multi-file upload has no file named after the search. |
+| View archival record | A lending-library or restricted item (`access-restricted-item`, collections `inlibrary`/`printdisabled`; its files are private or LCP/ACS encrypted). These are **never** offered as downloads: borrowing is not bypassed. A HEAD request on such a file answers 401. |
+
+Rights are shown only when the record states them (`licenseurl`, e.g. "Public Domain Mark", or `possible-copyright-status`); otherwise Discover says "Rights: not stated in the record". Creators are listed without roles, and one is called the composer only when the record says so (role "composer", or IMSLP's composer field on a mirror). Each result shows the contributing library, date, publisher and physical description, format and access.
+
+**Deduplication.** IMSLP mirrors (`imslp-*` items) carry the IMSLP page they copy; federated search merges them into the IMSLP result ("also at Internet Archive", with the mirror's PDF added). Within the archive, a lending copy of a score that is also open (same title, first creator and year) is dropped. Open copies are never merged with each other, because volumes 1-4 of one edition share a title. Collections whose title does not name the searched work ("Opera arias", "The Oratorio anthology") are labelled "Score collection or anthology (contents not verified)".
+
+**Errors and limits.** HTTP 429 → "busy"; 5xx, timeouts (10 s search, 8 s per record), invalid JSON (errors may come back as HTTP 200 with a text body) and an unexpected response shape → "unavailable". A failed metadata request shows that item as "View at source" without a download; a 429 during verification stops the search as "busy". An Internet Archive failure never affects the other sources.
+
+**Live validation (05/12/2026).** First page (up to 20 results) of each query, every candidate checked through the Metadata API; download links were checked with HEAD requests only (open PDFs: HTTP 200 `application/pdf`; a lending copy's PDF: HTTP 401). "All media" is the plain query without the score filter; the difference is the recordings, videos and books that stage 1 excludes. The archive's ranking is not stable between requests, so a later run of a query with more than 20 matches can show a different page.
+
+| Query | All media | Score-filtered | Examined | Notation kept | Download PDF | Digital score | View at source | Archival record | IMSLP mirrors (merged with IMSLP) | Same title, kept apart | Excluded in stage 2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Handel Giulio Cesare | 65 | 2 | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 |
+| Purcell Dido and Aeneas | 131 | 9 | 9 | 9 | 2 | 0 | 0 | 7 | 1 | 2 | 0 |
+| Mozart Le nozze di Figaro | 478 | 28 | 20 | 20 | 12 | 0 | 0 | 8 | 0 | 4 | 0 |
+| Vivaldi Bajazet | 8 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
+| Monteverdi L'Orfeo | 43 | 3 | 3 | 3 | 2 | 0 | 0 | 1 | 1 | 0 | 0 |
+| Bach St Matthew Passion | 189 | 10 | 10 | 10 | 1 | 0 | 0 | 9 | 0 | 0 | 0 |
+| Schubert Winterreise | 210 | 3 | 3 | 3 | 1 | 0 | 0 | 2 | 0 | 0 | 0 |
+
+What the numbers mean in practice: Handel's *Giulio Cesare* appears only inside two restricted anthologies ("Arias for soprano", the Norton anthology), so no score of the opera is on offer. For *Dido and Aeneas* the open University of Toronto vocal score and the IMSLP mirror's full score are downloads; two lending copies with the same title are kept as records because their year differs, so they may be other editions. The four Figaro items with the same title are volumes 1-4 of one edition. For Winterreise, the only download is the matching file inside a user upload ("Lea Pocket Scores"); the other two results are anthologies. Several kept items are collections whose contents are not verified, and they are labelled as such.
+
+**Testing and verification.**
+
+```powershell
+mise exec -- npm test                                          # includes test/internetArchive.test.js (real, trimmed records; no network)
+mise exec -- npm run agent:dev -- --task integrations          # live: includes the Internet Archive search, a raw probe and one HEAD check of a PDF link
+```
+
+The Development Assistant diagnoses Internet Archive endpoint failures, 429, timeouts, invalid JSON, unexpected response shapes, incomplete records, unexpected file formats and broken "Download PDF" links (one HEAD request, nothing downloaded), each reported as specific to the Internet Archive when the other sources work.
 
 ## Limitations and future work
 

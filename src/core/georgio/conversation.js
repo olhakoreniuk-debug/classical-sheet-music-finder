@@ -282,7 +282,10 @@ refer to results by their number. Say clearly when something is unknown or not d
 notes (e.g. a pasticcio, a reused aria) exactly. Never add works, composers, keys, voice types, difficulty, links or URLs.
 "creatorsWithoutRoles" are NOT necessarily composers: never call any of them the composer. Use "access" exactly:
 "pdf" = a PDF the source reports, "digital-score" = a digitised copy to view at the institution, "source-page" = the
-institution's catalogue page (digital notation not confirmed), "record" = an archival record only, no notation online. Never call a record or a viewer a download.`;
+institution's catalogue page (digital notation not confirmed), "record" = an archival record only, no notation online. Never call a record or a viewer a download.
+When "accessNote" is given, it is the exact meaning of "access" for that result: use it. A documentType that says
+"contents not verified" means the requested work is NOT confirmed to be inside: say so. You search sheet music only:
+recordings, videos and books about music are excluded on purpose (say so if the user asks for a recording).`;
 
 /** Compact, verified facts about the results: the only thing the model sees. */
 export function evidenceForModel(results) {
@@ -296,12 +299,29 @@ export function evidenceForModel(results) {
     period: r.details?.period ?? null, language: r.details?.language ?? null,
     arrangements: (r.details?.versions ?? []).filter((v) => v.kind === 'arrangement').slice(0, 3).map((v) => v.label ?? v.contributors.map((c) => c.name).join(', ')),
     // Record details from sources such as Europeana (absent otherwise).
-    ...(r.access ? { access: r.access.status, institution: r.institution ?? null, documentType: r.documentType ?? null, date: r.date ?? null, rights: r.licence ?? null } : {}),
+    ...(r.access ? { access: r.access.status, accessNote: accessText(r), institution: r.institution ?? null, documentType: r.documentType ?? null, date: r.date ?? null, rights: r.licence ?? null } : {}),
     ...(r.creators?.length ? { creatorsWithoutRoles: r.creators } : {}),
   }));
 }
 
 const ACCESS_TEXT = { pdf: 'a PDF is available', 'digital-score': 'a digitised score can be viewed at the institution', 'source-page': "only the institution's catalogue page (digital notation not confirmed)", record: 'archival record only, no digital notation online' };
+// The Internet Archive holds the scans itself; a "record" there is a lending-library (borrow-only) or restricted item.
+const IA_ACCESS_TEXT = {
+  pdf: 'a PDF listed in the Internet Archive item can be downloaded',
+  'digital-score': 'the scanned pages can be viewed at the Internet Archive (no open PDF)',
+  'source-page': 'only the Internet Archive item page (no download verified)',
+  record: 'catalogue record only: the scan is restricted (lending library), so no download is offered',
+};
+
+// Georgio finds notation only. Asked for a recording, it says so (sources such as the
+// Internet Archive hold many recordings; they are filtered out on purpose, not missing).
+const RECORDING_REQUEST = /\b(recordings?|audio|mp3|listen(ing)?|videos?|cds?)\b/i;
+export const RECORDING_NOTE = 'I search sheet music only: recordings and videos (the Internet Archive holds many) are left out on purpose, so none of these results is a recording.';
+
+/** What the access status means for this result, in words. */
+export function accessText(r) {
+  return (r.source === 'internet-archive' ? IA_ACCESS_TEXT : ACCESS_TEXT)[r.access.status];
+}
 
 export function templateExplanation(results, constraints) {
   if (results.length === 0) return hasSearchable(constraints) ? 'I could not find matching works in the selected sources. Try a title, a composer or fewer requirements.' : 'Tell me a work, composer, voice type, genre or period to start.';
@@ -310,7 +330,7 @@ export function templateExplanation(results, constraints) {
     const how = part ? `contains the ${part.kind ?? 'piece'} "${part.title}"${part.character ? ` (${part.character})` : ''}`
       : r.matchType === 'mention' ? 'its source notes mention your request' : r.matchType === 'work' ? 'matches your request' : 'came up in the catalogue search';
     const record = r.access
-      ? ` [${[r.documentType, r.institution].filter(Boolean).join(', ')}${r.documentType || r.institution ? '; ' : ''}${ACCESS_TEXT[r.access.status]}${r.creators?.length ? `; creators listed without roles: ${r.creators.join(', ')}` : ''}]`
+      ? ` [${[r.documentType, r.institution].filter(Boolean).join(', ')}${r.documentType || r.institution ? '; ' : ''}${accessText(r)}${r.creators?.length ? `; creators listed without roles: ${r.creators.join(', ')}` : ''}]`
       : '';
     return `${i + 1}. ${r.title}${r.composer ? ` (${r.composer})` : ''}: ${how}${record}.`;
   });
@@ -406,7 +426,7 @@ export async function runConversationTurn(deps, { message, state: rawState, sour
   progress({ stage: 'preparing', detail: 'Preparing findings' });
   const explanation = await explain(deps, results, constraints, status);
   return finish({
-    reply: explanation.text,
+    reply: RECORDING_REQUEST.test(message) ? `${explanation.text}\n${RECORDING_NOTE}` : explanation.text,
     highlights: explanation.highlights,
     clarification,
     results,

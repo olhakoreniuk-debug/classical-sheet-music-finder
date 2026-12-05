@@ -184,7 +184,7 @@
  * Implementations live in src/adapters/<source>/; they never write to the database.
  * Throw SourceBusyError (core/search) to decline a request for rate-limit reasons.
  * @typedef {object} ExternalCatalogSearch
- * @property {string} code    'imslp' | 'openscore-lieder'
+ * @property {string} code    'imslp' | 'openscore-lieder' | 'europeana' | 'internet-archive'
  * @property {string} name    human-readable source name
  * @property {(request: { q: string, limit: number, offset: number, signal: AbortSignal })
  *   => Promise<{ items: ExternalSearchItem[], hasMore: boolean }>} search

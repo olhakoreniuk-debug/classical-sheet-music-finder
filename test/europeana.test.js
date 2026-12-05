@@ -159,7 +159,7 @@ test('federated: Europeana results join the others; an unavailable or unconfigur
 
   const logged = [];
   const down = await searchCatalogues({ listLocalWorks, logger: { error: (m) => logged.push(m) }, externalSources: [imslp, createEuropeanaSearch({ apiKey: KEY, fetchFn: fakeFetch(json({}, 500)) })] }, { q: 'Dido' });
-  assert.deepEqual(down.sources.map((s) => `${s.source}:${s.status}`), ['local:ok', 'imslp:ok', 'openscore-lieder:skipped', 'europeana:unavailable']);
+  assert.deepEqual(down.sources.map((s) => `${s.source}:${s.status}`), ['local:ok', 'imslp:ok', 'openscore-lieder:skipped', 'europeana:unavailable', 'internet-archive:skipped']);
   assert.equal(down.results.length, 1);
   assert.doesNotMatch(logged.join(' '), new RegExp(KEY));
 
@@ -198,7 +198,9 @@ function devCtx(env, eu) {
     env,
     run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
     fetch: async (url, init) => (/europeana/.test(url) ? eu.raw(init) : { ok: true, status: 200, headers: new Headers(), text: async () => '{}' }),
-    createSource: (code) => (code === 'europeana' ? eu.source : { search: async () => ({ items: [{ title: 'T', composer: 'C', pageUrl: code === 'imslp' ? 'https://imslp.org/wiki/T' : 'https://github.com/x', files: [] }] }) }),
+    createSource: (code) => (code === 'europeana' ? eu.source : { search: async () => ({ items: [code === 'internet-archive'
+      ? { title: 'T', composer: null, pageUrl: 'https://archive.org/details/t', files: [], access: { status: 'record', label: 'View archival record', url: 'https://archive.org/details/t' } }
+      : { title: 'T', composer: 'C', pageUrl: code === 'imslp' ? 'https://imslp.org/wiki/T' : 'https://github.com/x', files: [] }] }) }),
     openDb: async () => ({ query: async () => ({ rows: [{ n: 0 }] }), end: async () => {} }),
   };
 }

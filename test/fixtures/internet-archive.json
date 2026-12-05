@@ -1,0 +1,681 @@
+{
+ "retrieved": "05/12/2026",
+ "note": "Real Internet Archive Metadata API responses, trimmed (fields and file lists shortened). No personal data.",
+ "metadata": {
+  "31761058016775": {
+   "metadata": {
+    "identifier": "31761058016775",
+    "title": "Dido and Aeneas : an opera",
+    "creator": "Purcell, Henry, 1659-1695",
+    "date": "1925",
+    "publisher": "London : Oxford University Press",
+    "subject": "Operas -- Vocal scores with piano",
+    "description": [
+     "1 vocal score (viii, 87 p.) ; 26 cm",
+     "Libretto by N. Tate"
+    ],
+    "mediatype": "texts",
+    "collection": [
+     "vocalmusic",
+     "facultyofmusic",
+     "toronto",
+     "university_of_toronto"
+    ],
+    "contributor": "University of Toronto, Faculty of Music Library",
+    "language": [
+     "eng",
+     "ger"
+    ]
+   },
+   "files": [
+    {
+     "name": "31761058016775.pdf",
+     "format": "Text PDF",
+     "source": "derivative",
+     "size": "13443676"
+    },
+    {
+     "name": "31761058016775_djvu.txt",
+     "format": "DjVuTXT",
+     "source": "derivative",
+     "size": "141792"
+    }
+   ]
+  },
+  "didoaeneas0000unse": {
+   "metadata": {
+    "identifier": "didoaeneas0000unse",
+    "title": "Dido and Aeneas : an opera",
+    "creator": "Purcell, Henry, 1659-1695, composer",
+    "date": "1986",
+    "publisher": "New York : W.W. Norton",
+    "subject": [
+     "Tate, Nahum, 1652-1715 -- Musical settings -- Scores",
+     "Aeneas (Legendary character) -- Songs and music -- Scores",
+     "Aeneas (Legendary character) -- Drama",
+     "Purcell, Henry, 1659-1695. Dido and Aeneas",
+     "Purcell, Henry, 1659-1695 Dido and Aeneas",
+     "Aeneas (Legendary character)",
+     "Tate, Nahum, 1652-1715",
+     "Purcell, Henry, 1659-1695. Dido and Aeneas",
+     "Purcell, Henry, 1659-1695. Dido and Aeneas",
+     "Dido (Legendary character) -- Drama",
+     "Aeneas (Legendary character) -- Drama",
+     "Dido (Legendary character)",
+     "Dido (Legendary character) -- Songs and music -- Scores",
+     "Dido (Legendary character) -- Drama",
+     "Dido and Aeneas (Purcell, Henry)",
+     "Operas -- England -- 17th century -- Scores",
+     "Opéras -- Partitions",
+     "Didon (Personnage légendaire) -- Théâtre",
+     "Operas -- Scores",
+     "England"
+    ],
+    "description": [
+     "1 study score (277 pages) ; 22 cm",
+     "Libretto by Nahum Tate",
+     "Based on: Aeneid / Virgil",
+     "Includes bibliographical references",
+     "Historical background -- The libretto: A critical edition -- The score -- Criticism and analysis -- The missing music controversy: another point of view -- Production and interpretation"
+    ],
+    "mediatype": "texts",
+    "collection": [
+     "marygrovecollege",
+     "internetarchivebooks",
+     "americana",
+     "inlibrary",
+     "printdisabled"
+    ],
+    "contributor": "Internet Archive",
+    "access-restricted-item": "true",
+    "source": "removedNEL",
+    "language": "eng"
+   },
+   "files": [
+    {
+     "name": "didoaeneas0000unse.lcpdf",
+     "format": "LCP Encrypted PDF",
+     "source": "derivative",
+     "size": "8126317"
+    },
+    {
+     "name": "didoaeneas0000unse.pdf",
+     "format": "Text PDF",
+     "source": "derivative",
+     "size": "7852120",
+     "private": "true"
+    },
+    {
+     "name": "didoaeneas0000unse_encrypted.pdf",
+     "format": "ACS Encrypted PDF",
+     "source": "derivative",
+     "size": "7746892"
+    },
+    {
+     "name": "didoaeneas0000unse_djvu.txt",
+     "format": "DjVuTXT",
+     "source": "derivative",
+     "size": "78212",
+     "private": "true"
+    }
+   ]
+  },
+  "imslp-rv-703-vivaldi-antonio": {
+   "metadata": {
+    "identifier": "imslp-rv-703-vivaldi-antonio",
+    "title": "Bajazet, RV 703",
+    "creator": "Vivaldi, Antonio",
+    "date": "1735",
+    "subject": [
+     "Operas",
+     "Stage Works",
+     "For voices, orchestra",
+     "Scores featuring the voice",
+     "Scores featuring the orchestra",
+     "For voices with orchestra",
+     "Italian language"
+    ],
+    "mediatype": "texts",
+    "collection": [
+     "imslp",
+     "patron-library-collection"
+    ],
+    "source": "http://imslp.org/wiki/Bajazet,_RV_703_(Vivaldi,_Antonio)"
+   },
+   "files": [
+    {
+     "name": "PMLP257348-Bajazet_-_Sposa_,_son_disprezzata_(Irene).pdf",
+     "format": "Image Container PDF",
+     "source": "original",
+     "size": "9009466"
+    },
+    {
+     "name": "PMLP257348-Bajazet_-_Sposa_,_son_disprezzata_(Irene)_text.pdf",
+     "format": "Additional Text PDF",
+     "source": "derivative",
+     "size": "336922"
+    },
+    {
+     "name": "PMLP257348-Bajazet_-_Sposa_,_son_disprezzata_(Irene).djvu",
+     "format": "DjVu",
+     "source": "derivative",
+     "size": "170009"
+    }
+   ],
+   "imslp-item": {
+    "id": "Bajazet, RV 703 (Vivaldi, Antonio)",
+    "permlink": "http://imslp.org/wiki/Bajazet,_RV_703_(Vivaldi,_Antonio)",
+    "intvals": {
+     "composer": "Vivaldi, Antonio",
+     "worktitle": "Bajazet, RV 703"
+    }
+   }
+  },
+  "PassionOfOurLordAccordingToStMatthew": {
+   "metadata": {
+    "identifier": "PassionOfOurLordAccordingToStMatthew",
+    "title": "The Passion of Our Lord according to S. Matthew",
+    "creator": [
+     "Bach, Johann Sebastian, 1685-1750",
+     "Elgar, Edward, 1857-1934",
+     "Atkins, Ivor, 1869-1953"
+    ],
+    "date": "1911",
+    "publisher": "London : Novello ; New York : H.W. Gray, sole agents for the U.S.A.",
+    "subject": [
+     "Sheet Music",
+     "Oratorios -- Vocal scores with piano",
+     "Libretto",
+     "Passion music",
+     "Bach, Johann Sebastian, 1685-1750",
+     "Novello's original octavo edition",
+     "Oratorios"
+    ],
+    "description": [
+     "\"PREFACE. \nNo apology is offered for presenting a new edition of Bach's \"St. Matthew Passion\"; there must always be room for every effort to do justice, in an English form, to the noblest sacred work in existence. \nIn preparing this edition, our aim has been : — \n(a) In the recitatives, to retain th",
+     "Pl no.: 13443"
+    ],
+    "mediatype": "texts",
+    "collection": [
+     "folkscanomy_music",
+     "folkscanomy"
+    ],
+    "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/",
+    "language": "eng"
+   },
+   "files": [
+    {
+     "name": "PassionOfOurLordAccordingToStMatthew.pdf",
+     "format": "Image Container PDF",
+     "source": "original",
+     "size": "49751560"
+    },
+    {
+     "name": "PassionOfOurLordAccordingToStMatthew_text.pdf",
+     "format": "Additional Text PDF",
+     "source": "derivative",
+     "size": "29904753"
+    },
+    {
+     "name": "PassionOfOurLordAccordingToStMatthew_djvu.txt",
+     "format": "DjVuTXT",
+     "source": "derivative",
+     "size": "241035"
+    }
+   ]
+  },
+  "masterpiecesofmu0000unse_f8h0": {
+   "metadata": {
+    "identifier": "masterpiecesofmu0000unse_f8h0",
+    "title": "Masterpieces of music before 1750 : an anthology of musical examples from Gregorian Chant to J.S. Bach",
+    "date": "1951",
+    "publisher": "New York : Norton",
+    "subject": [
+     "Music -- History and criticism",
+     "Vocal music -- Scores",
+     "Sacred vocal music -- Scores",
+     "Instrumental music -- Scores",
+     "Antiphons (Music)",
+     "Gregorian chants",
+     "Psalms (Music) -- 113th Psalm",
+     "Sequences (Music)",
+     "Trouvère songs",
+     "Virelais (Polyphonic chansons)",
+     "Organa",
+     "Tropes (Music)",
+     "Motets",
+     "Conductus",
+     "Estampies",
+     "Dance music -- 13th century",
+     "Cadences (Music)",
+     "Ballades (Polyphonic chansons)",
+     "Lute music",
+     "Dance music -- 16th century",
+     "Keyboard instrument music",
+     "Madrigals, Italian -- 16th century",
+     "Variations (Harpsichord)",
+     "Harpsichord music",
+     "Operas -- Excerpts, Arranged",
+     "Cantatas, Sacred -- Excerpts",
+     "Organ music",
+     "Suites (Clavichord)",
+     "Clavichord music",
+     "Overtures",
+     "Trio sonatas",
+     "Concerti grossi, Arranged",
+     "Oratorios -- Excerpts, Arranged",
+     "Passion music",
+     "Antiphons (Music)",
+     "Ballades (Polyphonic chansons)",
+     "Cadences (Music)",
+     "Cantatas, Sacred -- Excerpts",
+     "Clavichord music",
+     "Concerti grossi, Arranged",
+     "Conductus",
+     "Dance music",
+     "Estampies",
+     "Gregorian chants",
+     "Harpsichord music",
+     "Instrumental music -- Scores",
+     "Keyboard instrument music",
+     "Lute music",
+     "Madrigals, Italian",
+     "Motets",
+     "Music",
+     "Operas -- Excerpts, Arranged",
+     "Oratorios -- Excerpts, Arranged",
+     "Organ music",
+     "Organa",
+     "Overtures",
+     "Passion music",
+     "Psalms (Music) -- 113th Psalm",
+     "Sacred vocal music -- Scores",
+     "Sequences (Music)",
+     "Suites (Clavichord)",
+     "Trio sonatas",
+     "Tropes (Music)",
+     "Trouvère songs",
+     "Variations (Harpsichord)",
+     "Virelais (Polyphonic chansons)",
+     "Vocal music -- Scores",
+     "Barokk",
+     "Musikk",
+     "Middelalder",
+     "Renessanse",
+     "Music -- Early works to 1800 -- History and criticism",
+     "musikkhistorie"
+    ],
+    "description": [
+     "x, 235 pages : 24 cm",
+     "Forward -- Antiphon: Laus deo patri -- Psalm 113: Laudate pueri -- Alleluia: Vidimus stellam -- Sequence: Victimae paschali (11th century) -- Trouvère song, virelai: Or la truix -- Minnelied: Willekommen Mayenschein (13th century) / Neidhart von Reuenthal -- Parallel organum, Sequence: Rex caeli, D",
+     "Includes bibliographical references and index"
+    ],
+    "mediatype": "texts",
+    "collection": [
+     "marygrovecollege",
+     "internetarchivebooks",
+     "americana",
+     "inlibrary",
+     "printdisabled"
+    ],
+    "contributor": "Internet Archive",
+    "access-restricted-item": "true",
+    "language": "eng"
+   },
+   "files": [
+    {
+     "name": "masterpiecesofmu0000unse_f8h0.lcpdf",
+     "format": "LCP Encrypted PDF",
+     "source": "derivative",
+     "size": "11161226"
+    },
+    {
+     "name": "masterpiecesofmu0000unse_f8h0.pdf",
+     "format": "Text PDF",
+     "source": "derivative",
+     "size": "10814556",
+     "private": "true"
+    },
+    {
+     "name": "masterpiecesofmu0000unse_f8h0_encrypted.pdf",
+     "format": "ACS Encrypted PDF",
+     "source": "derivative",
+     "size": "10554242"
+    },
+    {
+     "name": "masterpiecesofmu0000unse_f8h0_djvu.txt",
+     "format": "DjVuTXT",
+     "source": "derivative",
+     "size": "266338",
+     "private": "true"
+    }
+   ]
+  },
+  "lea-pocket-scores-dvg_202403": {
+   "metadata": {
+    "identifier": "lea-pocket-scores-dvg_202403",
+    "title": "Lea Pocket Scores",
+    "subject": [
+     "Partitions de poche",
+     "#DVG2:3"
+    ],
+    "description": "<div><br /></div><div><span style=\"white-space:pre;\">\t</span>–<b> Lea Pocket Scores</b><br /></div><div><div>• LPS No. 9 -  J.S. Bach, Six English Suites, Six French Suites</div><div>• LPS No. 10 - J.S. Bach, Six Sonates for flute and clavier - Sonata for violin (or flute) and clavier - Three Sonata",
+    "mediatype": "texts",
+    "collection": "opensource"
+   },
+   "files": [
+    {
+     "name": "#024 Schubert - Winterreise, op. 89.pdf",
+     "format": "Image Container PDF",
+     "source": "original",
+     "size": "2971996"
+    },
+    {
+     "name": "#024 Schubert - Winterreise, op. 89_text.pdf",
+     "format": "Additional Text PDF",
+     "source": "derivative",
+     "size": "3354036"
+    },
+    {
+     "name": "#009 J. S. Bach - Six english suites, six french suites.pdf",
+     "format": "Image Container PDF",
+     "source": "original",
+     "size": "4375907"
+    },
+    {
+     "name": "#009 J. S. Bach - Six english suites, six french suites_text.pdf",
+     "format": "Additional Text PDF",
+     "source": "derivative",
+     "size": "4600928"
+    },
+    {
+     "name": "#010 J.S.Bach - Six sonatas for flute and clavier, Sonata for violin (or flute) and clavier, Three sonatas for viola da gamba (or ’cello) and clavier.pdf",
+     "format": "Image Container PDF",
+     "source": "original",
+     "size": "4135774"
+    },
+    {
+     "name": "#009 J. S. Bach - Six english suites, six french suites_djvu.txt",
+     "format": "DjVuTXT",
+     "source": "derivative",
+     "size": "21913"
+    }
+   ]
+  },
+  "rock-pop-folk-lieder-et-cetera.-vol.-2-2.-2.800-songs-pvg": {
+   "metadata": {
+    "identifier": "rock-pop-folk-lieder-et-cetera.-vol.-2-2.-2.800-songs-pvg",
+    "title": "Rock Pop Folk Songs et cetera. Vol. 2/3 - 2.800 Songs (pvg)",
+    "creator": "Various",
+    "subject": "Rock; Pop; Folk; Country; Balladen; Madrigale; Choräle; Jazz; Volkslieder; Kinderlieder; Weihnachtslieder; Gospel; Kampflieder; Noten; Sheet Music",
+    "description": "<div><div><br /></div><div><b>Siehe auch: Rock Pop Folk Songs et cetera. Vol. 1/3 &amp; 3/3</b></div><div><b><br /></b></div><div><b><br /></b></div><div>Arbeiterlieder, Balladen, Bänkellieder, Chansons, Choräle, Christliche Lieder, Fahrtenlieder, Faschingslieder, Filmschlager, Friedenslieder, Gebur",
+    "mediatype": "texts",
+    "collection": "opensource",
+    "language": "mul"
+   },
+   "files": [
+    {
+     "name": "Rock, Pop, Folk, Lieder et cetera. Vol. 2-2. 2.800 Songs (pvg).pdf",
+     "format": "Text PDF",
+     "source": "original",
+     "size": "254290"
+    },
+    {
+     "name": "_A-E.pdf",
+     "format": "Text PDF",
+     "source": "original",
+     "size": "45002572"
+    },
+    {
+     "name": "_F-L.pdf",
+     "format": "Text PDF",
+     "source": "original",
+     "size": "45677841"
+    },
+    {
+     "name": "Rock, Pop, Folk, Lieder et cetera. Vol. 2-2. 2.800 Songs (pvg)_djvu.txt",
+     "format": "DjVuTXT",
+     "source": "derivative",
+     "size": "110916"
+    }
+   ]
+  }
+ },
+ "plainSearchDocs": [
+  {
+   "identifier": "h-purcell-hail-bright-cecilia-brock-orchestra-vox-luminis-1080p",
+   "title": "H Purcell Hail! Bright Cecilia B´rock Orchestra & Vox Luminis ( 1080p)H Purcell - \"Hail! bright Cecilia\" - B´Rock Orchestra & Vox Luminis",
+   "mediatype": "movies",
+   "subject": [
+    "vox luminis",
+    "purcell",
+    "vocal music videos",
+    "captions",
+    "subtitles"
+   ],
+   "collection": [
+    "opensource_movies",
+    "fav-ignasi_barjau",
+    "fav-soraya_gilanni"
+   ]
+  },
+  {
+   "identifier": "didoaeneas0000henr_w7m4",
+   "title": "dido and aeneas",
+   "mediatype": "texts",
+   "collection": [
+    "internetarchivebooks",
+    "inlibrary",
+    "printdisabled",
+    "fav-lgago"
+   ]
+  },
+  {
+   "identifier": "dm-290-mso-ormandy-sibelius-1-iv",
+   "title": "Sibelius Symphony No. 1 (Ormandy, 1935)",
+   "mediatype": "audio",
+   "subject": [
+    "Sibelius",
+    "Symphonies",
+    "Ormandy",
+    "Minneapolis Symphony",
+    "Orchestral",
+    "78rpm"
+   ],
+   "collection": [
+    "shellackophile-recordings",
+    "78rpm",
+    "audio_music",
+    "fav-cardfael",
+    "fav-attreln",
+    "fav-booklovergreek",
+    "fav-neuart",
+    "fav-michael_de_los_reyes",
+    "fav-xtremecuisine",
+    "fav-madamdearest",
+    "fav-jon1van1wyk",
+    "fav-gstalnaker",
+    "fav-hee_hog",
+    "fav-elliott564",
+    "fav-emperor_of_melody",
+    "fav-imslp",
+    "fav-guystalnaker",
+    "fav-russman104",
+    "fav-dorothyrodgers",
+    "fav-desnosrobert",
+    "fav-matheus161643",
+    "fav-david_alterman",
+    "fav-mark_brown385",
+    "fav-helldiver",
+    "fav-alexiaalessia"
+   ]
+  },
+  {
+   "identifier": "eartrainingappro0000witt",
+   "title": "Ear training : an approach through music literature",
+   "mediatype": "texts",
+   "subject": "Ear training",
+   "collection": [
+    "internetarchivebooks",
+    "inlibrary",
+    "printdisabled",
+    "fav-andrewt1",
+    "fav-baran_musicology",
+    "fav-breeadams27",
+    "fav-heafdogg",
+    "fav-mrmeb",
+    "fav-sunder_dasika",
+    "fav-sir_lazarus_of_faerghus",
+    "fav-migia",
+    "fav-whereismypickle",
+    "fav-zaga1896",
+    "fav-bachophile",
+    "fav-carolijn",
+    "fav-olus_lola",
+    "fav-feynman_314",
+    "fav-tavolga",
+    "fav-guillaume_plantevin",
+    "fav-berkaysirin",
+    "fav-8892222",
+    "fav-chi_la_choi_thoi",
+    "fav-jack_mackenzie548"
+   ]
+  },
+  {
+   "identifier": "compendiumofessa0000bucc",
+   "title": "A compendium of essays : Purcell, Hogarth and Handel, Beethoven, Liszt, Debussy, and Andrew Lloyed Webber",
+   "mediatype": "texts",
+   "subject": [
+    "Music -- Philosophy and aesthetics",
+    "Musique -- Philosophie et esthétique"
+   ],
+   "collection": [
+    "internetarchivebooks",
+    "printdisabled",
+    "fav-elcastillo1",
+    "fav-ksenig"
+   ]
+  },
+  {
+   "identifier": "anthologyformusi0000unse_i8w5",
+   "title": "Anthology for musical analysis : postmodern update",
+   "mediatype": "texts",
+   "subject": [
+    "Musical analysis -- Music collections",
+    "Music appreciation -- Music collections",
+    "Analyse musicale -- Anthologies",
+    "Musique -- Appréciation -- Anthologies",
+    "Music appreciation",
+    "Musical analysis",
+    "Komposition Musik"
+   ],
+   "collection": [
+    "internetarchivebooks",
+    "printdisabled",
+    "inlibrary",
+    "fav-whereismypickle",
+    "fav-born_canadian",
+    "fav-plantnut",
+    "fav-cemdgtr",
+    "fav-topher_smith257",
+    "fav-baran_musicology",
+    "fav-mrmeb",
+    "fav-ecfedor",
+    "fav-sianya_cornejo",
+    "fav-kcmizzou",
+    "fav-alliodorus",
+    "fav-odarnoc",
+    "fav-pasquale486",
+    "fav-jordan_mayberry",
+    "fav-colognianguy",
+    "fav-figensco",
+    "fav-francisco_javier_moreno_ramos",
+    "fav-lute13",
+    "fav-berkaysirin",
+    "fav-punkrockpoodle",
+    "fav-rebecca_chen294",
+    "fav-aguilei1",
+    "fav-andrew_vandervoort",
+    "fav-jhanneman",
+    "fav-chi_la_choi_thoi",
+    "fav-daniil_nikel",
+    "fav-johnny_hijenks",
+    "fav-mmaste3",
+    "fav-ajs22",
+    "fav-zoe_kudryavtseva",
+    "fav-antonio_manca",
+    "fav-fudined",
+    "fav-minguet",
+    "fav-adrian_monks",
+    "fav-baran_ayta_",
+    "fav-dodecacat",
+    "fav-amadea-sara_tomic",
+    "fav-jess167",
+    "fav-lisa_cepluch",
+    "fav-mvideira",
+    "fav-dalessg",
+    "fav-emmett_moskowitz",
+    "fav-basilgorbunov",
+    "fav-nabokov56",
+    "fav-andrea_bagnolo",
+    "fav-jordan_booth802",
+    "fav-o_mundo_da_rede",
+    "fav-alberto_esse",
+    "fav-hyeok_lee815",
+    "fav-wstepien",
+    "fav-sianyita"
+   ]
+  },
+  {
+   "identifier": "anthologyformusi0000unse_r9p8",
+   "title": "Anthology for the musician's guide to theory and analysis",
+   "mediatype": "texts",
+   "subject": [
+    "Musical analysis -- Music collections",
+    "Analyse musicale -- Anthologies",
+    "Musical analysis"
+   ],
+   "collection": [
+    "internetarchivebooks",
+    "printdisabled",
+    "fav-chi_la_choi_thoi",
+    "fav-daniil_nikel",
+    "fav-iridescent_paw",
+    "fav-mia97",
+    "fav-gll575",
+    "fav-hunter_devolin",
+    "fav-philstrom25",
+    "fav-craigerz84",
+    "fav-js7865",
+    "fav-eilily",
+    "fav-mon_sta",
+    "fav-pasquale486",
+    "fav-prokopik",
+    "fav-o_mundo_da_rede",
+    "fav-lute13",
+    "fav-mohito_m300",
+    "fav-yinzadi",
+    "fav-ingbrooke",
+    "fav-cristina_de_la_vara",
+    "fav-abdallah_fayed",
+    "fav-v57g",
+    "fav-wb9du_t_7opdpu",
+    "fav-fudined",
+    "fav-theintellectualwizard",
+    "fav-kikitheexplorer",
+    "fav-sparksflyy1"
+   ]
+  },
+  {
+   "identifier": "pda.wc",
+   "title": "Purcell: Dido and Aeneas, Paris 2008",
+   "mediatype": "movies",
+   "subject": "Malena Ernman",
+   "collection": [
+    "hifidelity_potpourri",
+    "hifidelity",
+    "fav-elliott564"
+   ]
+  }
+ ]
+}
