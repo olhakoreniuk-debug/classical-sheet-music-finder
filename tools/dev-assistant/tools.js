@@ -213,6 +213,17 @@ export const TOOLS = {
         const bad = items.map((item, i) => ({ i, problems: [...recordProblems(item, def.expectHost, def), ...(def.itemProblems?.(item) ?? [])] })).filter((b) => b.problems.length);
         const evidence = items.slice(0, 3).map((item) => `${item.title} | ${item.composer ?? '?'} | ${item.pageUrl}`);
         if (bad.length) return result('warn', `${def.name}: ${bad.length} of ${items.length} records are malformed or incomplete.`, [...bad.map((b) => `record ${b.i + 1}: ${b.problems.join(', ')}`), ...evidence], { malformed: bad.length });
+        // Result quality: an HTTP 200 is not proof of correct results. A probe that matches only
+        // non-musical documents (e.g. education reports with the subject "test scores") must
+        // return nothing from a music-score search.
+        if (def.noiseProbe) {
+          const noise = await ctx.createSource(source).search({ q: def.noiseProbe, limit: 5, offset: 0, signal: AbortSignal.timeout(20_000) });
+          if (noise.items.length) {
+            return result('warn', `${def.name}: the search answered (HTTP 200) but returned ${noise.items.length} non-musical document(s) for the non-music probe "${def.noiseProbe}".`,
+              [...noise.items.slice(0, 3).map((item) => `${item.title} | ${item.pageUrl}`), ...evidence], { nonMusical: noise.items.length });
+          }
+          evidence.push(`non-music probe "${def.noiseProbe}": 0 results (as expected)`);
+        }
         // Broken links: one HEAD request for the first download link (headers only, nothing downloaded).
         const link = def.checkLinks ? items.find((item) => item.access?.status === 'pdf')?.access.url : null;
         if (link) {

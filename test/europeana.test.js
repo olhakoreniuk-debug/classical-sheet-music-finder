@@ -198,7 +198,8 @@ function devCtx(env, eu) {
     env,
     run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
     fetch: async (url, init) => (/europeana/.test(url) ? eu.raw(init) : { ok: true, status: 200, headers: new Headers(), text: async () => '{}' }),
-    createSource: (code) => (code === 'europeana' ? eu.source : { search: async () => ({ items: [code === 'internet-archive'
+    // A healthy Internet Archive returns nothing for its non-music probe ("... test scores").
+    createSource: (code) => (code === 'europeana' ? eu.source : { search: async ({ q }) => ({ items: code === 'internet-archive' && /test scores/.test(q) ? [] : [code === 'internet-archive'
       ? { title: 'T', composer: null, pageUrl: 'https://archive.org/details/t', files: [], access: { status: 'record', label: 'View archival record', url: 'https://archive.org/details/t' } }
       : { title: 'T', composer: 'C', pageUrl: code === 'imslp' ? 'https://imslp.org/wiki/T' : 'https://github.com/x', files: [] }] }) }),
     openDb: async () => ({ query: async () => ({ rows: [{ n: 0 }] }), end: async () => {} }),
