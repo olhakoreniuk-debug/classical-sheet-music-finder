@@ -120,7 +120,7 @@ test('searchCatalogues combines local and external results with a status per sou
   assert.equal(response.results[0].workId, 7);
   assert.deepEqual(response.results[0].alsoAt.map((a) => a.source), ['imslp']);
   assert.deepEqual(response.sources.map((s) => `${s.source}:${s.status}:${s.returned}:${s.hasMore}`), [
-    'local:ok:1:false', 'imslp:ok:1:true', 'openscore-lieder:ok:1:false', 'europeana:skipped:0:false',
+    'local:ok:1:false', 'imslp:ok:1:true', 'openscore-lieder:ok:1:false', 'europeana:skipped:0:false', 'internet-archive:skipped:0:false',
   ]);
 });
 
@@ -135,14 +135,14 @@ test('a failing, slow or rate-limited source does not fail the search', async ()
       { code: 'openscore-lieder', name: 'Lieder', search: async () => { throw new Error('HTTP 503'); } },
     ],
   }, { q: 'x' });
-  assert.deepEqual(response.sources.map((s) => s.status), ['ok', 'timeout', 'unavailable', 'skipped']);
+  assert.deepEqual(response.sources.map((s) => s.status), ['ok', 'timeout', 'unavailable', 'skipped', 'skipped']);
   assert.equal(response.results.length, 1);
   assert.match(errors.join(), /openscore-lieder failed: HTTP 503/);
 
   const busy = await searchCatalogues({
     listLocalWorks, externalSources: [{ code: 'imslp', name: 'IMSLP', search: async () => { throw new SourceBusyError(); } }],
   }, { q: 'x', sources: ['imslp'] });
-  assert.deepEqual(busy.sources.map((s) => s.status), ['skipped', 'busy', 'skipped', 'skipped']);
+  assert.deepEqual(busy.sources.map((s) => s.status), ['skipped', 'busy', 'skipped', 'skipped', 'skipped']);
 });
 
 test('searchCatalogues passes paging to every source and enforces the per-source limit', async () => {
@@ -300,7 +300,7 @@ test('GET /search returns the contract shape and passes typed criteria', async (
   const body = await response.json();
   assert.deepEqual(Object.keys(body), ['query', 'page', 'limit', 'results', 'sources']);
   assert.deepEqual(calls.at(-1), { q: 'erlkönig', sources: ['local', 'openscore-lieder'], limit: 5, page: 1 });
-  assert.deepEqual(body.sources.map((s) => s.status), ['ok', 'skipped', 'unavailable', 'skipped']);
+  assert.deepEqual(body.sources.map((s) => s.status), ['ok', 'skipped', 'unavailable', 'skipped', 'skipped']);
   assert.equal(body.results[0].workId, 7);
 });
 

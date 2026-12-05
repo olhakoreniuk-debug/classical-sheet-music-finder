@@ -835,10 +835,10 @@ export interface components {
             name: string;
         };
         /**
-         * @description `local` is this catalogue (Neon); the others are searched live. `europeana` needs the server-side EUROPEANA_API_KEY.
+         * @description `local` is this catalogue (Neon); the others are searched live. `europeana` needs the server-side EUROPEANA_API_KEY; `internet-archive` needs no key.
          * @enum {string}
          */
-        SearchSourceCode: "local" | "imslp" | "openscore-lieder" | "europeana";
+        SearchSourceCode: "local" | "imslp" | "openscore-lieder" | "europeana" | "internet-archive";
         /** @description A score file published by the source. Links point to the source; nothing is converted or re-hosted. */
         ScoreFile: {
             /**
@@ -881,13 +881,22 @@ export interface components {
             /** @description `false` when the source lists its files only on `pageUrl` (IMSLP: mostly PDF, licence per file). */
             filesListed: boolean;
             alsoAt: components["schemas"]["SearchResultLocation"][];
-            /** @description Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only. */
+            /** @description Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana and Internet Archive. */
             creators?: string[];
             /** @description The holding institution (data provider). */
             institution?: string;
             /** @description From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score". */
             documentType?: string;
             date?: string;
+            /** @description Publisher and physical description from the record, e.g. "Novello · 1 vocal score (viii, 87 p.)". Internet Archive. */
+            edition?: string;
+            /** @description What the access link opens, e.g. "PDF (original upload)", "Page images (archive viewer)". Internet Archive. */
+            format?: string;
+            /**
+             * Format: uri
+             * @description The original record this item copies (e.g. the IMSLP page an Internet Archive mirror was made from).
+             */
+            mirrorOf?: string;
             /**
              * @description What can actually be opened. `pdf` only when the source reports the media type as PDF;
              *     `digital-score` when a digitised copy exists at the provider; `source-page` for the holding
@@ -1049,13 +1058,22 @@ export interface components {
             files: components["schemas"]["ScoreFile"][];
             filesListed: boolean;
             alsoAt: components["schemas"]["SearchResultLocation"][];
-            /** @description Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana only. */
+            /** @description Names the source links to the record, WITHOUT roles (composer, librettist and editor are not distinguished). Europeana and Internet Archive. */
             creators?: string[];
             /** @description The holding institution (data provider). */
             institution?: string;
             /** @description From the record metadata, e.g. "Music manuscript", "Vocal score", "Printed or notated score". */
             documentType?: string;
             date?: string;
+            /** @description Publisher and physical description from the record, e.g. "Novello · 1 vocal score (viii, 87 p.)". Internet Archive. */
+            edition?: string;
+            /** @description What the access link opens, e.g. "PDF (original upload)", "Page images (archive viewer)". Internet Archive. */
+            format?: string;
+            /**
+             * Format: uri
+             * @description The original record this item copies (e.g. the IMSLP page an Internet Archive mirror was made from).
+             */
+            mirrorOf?: string;
             /**
              * @description What can actually be opened. `pdf` only when the source reports the media type as PDF;
              *     `digital-score` when a digitised copy exists at the provider; `source-page` for the holding

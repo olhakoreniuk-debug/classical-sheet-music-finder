@@ -1,5 +1,5 @@
-// Discover: federated search (GET /search) across this catalogue, IMSLP and
-// OpenScore Lieder. Results are shown, never imported. Each result names its
+// Discover: federated search (GET /search) across this catalogue, IMSLP,
+// OpenScore Lieder, Europeana and the Internet Archive. Results are shown, never imported. Each result names its
 // source, links to the original page and lists editable score files where the
 // source publishes them (PDFs on IMSLP are listed on the IMSLP page itself).
 import { useState, type FormEvent } from 'react';
@@ -19,6 +19,7 @@ const SOURCES: { code: SearchSourceCode; label: string }[] = [
   { code: 'imslp', label: 'IMSLP' },
   { code: 'openscore-lieder', label: 'OpenScore Lieder' },
   { code: 'europeana', label: 'Europeana' },
+  { code: 'internet-archive', label: 'Internet Archive' },
 ];
 const SOURCE_LABEL = Object.fromEntries(SOURCES.map((s) => [s.code, s.label])) as Record<SearchSourceCode, string>;
 const FORMAT_LABEL: Record<ScoreFile['format'], string> = {
@@ -29,26 +30,41 @@ const STATUS_LABEL: Record<SearchSourceStatus['status'], string> = {
   'not-configured': 'is not configured on this server',
 };
 
-/** What can actually be opened (Europeana): never a download button unless the source reports a PDF. */
+/** What can actually be opened (Europeana, Internet Archive): never a download button unless the source lists a PDF. */
 function Access({ result }: { result: SearchResult }) {
   const access = result.access;
   if (!access) return null;
+  const archive = result.source === 'internet-archive';
   if (access.status === 'record') {
-    return <p className={styles.note}>Archival record only: no digital notation is available online. <a href={access.url} target="_blank" rel="noopener noreferrer">{access.label}</a></p>;
+    const why = archive
+      ? 'Restricted scan (lending library): no download is offered.'
+      : 'Archival record only: no digital notation is available online.';
+    return <p className={styles.note}>{why} <a href={access.url} target="_blank" rel="noopener noreferrer">{access.label}</a></p>;
   }
   return (
     <p className={styles.access}>
       <a href={access.url} target="_blank" rel="noopener noreferrer">{access.label}</a>
-      {access.status === 'digital-score' && <span className={styles.note}> (at {result.institution ?? 'the holding institution'})</span>}
-      {access.status === 'source-page' && <span className={styles.note}> (the institution's catalogue page; digital notation not confirmed)</span>}
+      {access.status === 'digital-score' && <span className={styles.note}> ({archive ? 'page images at the Internet Archive' : `at ${result.institution ?? 'the holding institution'}`})</span>}
+      {access.status === 'source-page' && <span className={styles.note}>{archive ? ' (the Internet Archive item page; no download verified)' : " (the institution's catalogue page; digital notation not confirmed)"}</span>}
     </p>
   );
 }
 
-/** Institution, document type and date, when the source provides them. */
+/** Institution, document type, date, edition and format, when the source provides them. */
 function RecordDetails({ result }: { result: SearchResult }) {
   const parts = [result.institution, result.documentType, result.date].filter(Boolean);
-  return parts.length ? <p className={styles.meta}>{parts.join(' · ')}</p> : null;
+  const edition = [result.edition, result.format].filter(Boolean);
+  return parts.length || edition.length || result.mirrorOf ? (
+    <>
+      {parts.length > 0 && <p className={styles.meta}>{parts.join(' · ')}</p>}
+      {edition.length > 0 && <p className={styles.meta}>{edition.join(' · ')}</p>}
+      {result.mirrorOf && (
+        <p className={styles.note}>
+          A copy of an <a href={result.mirrorOf} target="_blank" rel="noopener noreferrer">IMSLP page</a>.
+        </p>
+      )}
+    </>
+  ) : null;
 }
 const LIMIT = 10;
 
@@ -133,6 +149,7 @@ function ResultItem({ result }: { result: SearchResult }) {
           {result.attribution}
         </p>
       )}
+      {result.source === 'internet-archive' && !result.licence && <p className={styles.licence}>Rights: not stated in the record.</p>}
     </li>
   );
 }

@@ -195,17 +195,36 @@ export const TOOLS = {
           if (r.status === 401 || r.status === 403) return result('fail', `${def.name} rejects the API key (HTTP ${r.status}): an authentication problem.`, evidence, { status: r.status, auth: true });
           if (r.status === 429) return result('fail', `${def.name} rate limit reached (HTTP 429).`, evidence, { status: r.status, rateLimited: true });
           if (!r.ok) return result('fail', `${def.name} endpoint answers HTTP ${r.status}.`, evidence, { status: r.status });
+          if (def.rawJson) {
+            let parsed;
+            try { parsed = JSON.parse(body); } catch { return result('fail', `${def.name} endpoint answers HTTP ${r.status} but the body is not valid JSON.`, evidence, { status: r.status, invalidJson: true }); }
+            const shape = def.rawShape?.(parsed);
+            if (shape) return result('fail', `${def.name} endpoint answers, but ${shape}.`, evidence, { status: r.status, unexpectedFormat: true });
+          }
           return result('pass', `${def.name} endpoint is reachable (HTTP ${r.status}).`, evidence, { status: r.status });
         } catch (error) {
+          if (error?.name === 'TimeoutError') return result('fail', `${def.name} endpoint did not answer within 15 s (timeout).`, [error.name], { timeout: true });
           return result('fail', `${def.name} endpoint is unreachable.`, [error.cause?.code ?? error.name, error.message], { unreachable: true });
         }
       }
       try {
         const { items } = await ctx.createSource(source).search({ q: def.probe, limit: 5, offset: 0, signal: AbortSignal.timeout(20_000) });
         if (!items.length) return result('fail', `${def.name} returned no results for the probe "${def.probe}".`, [], { empty: true });
-        const bad = items.map((item, i) => ({ i, problems: recordProblems(item, def.expectHost, def) })).filter((b) => b.problems.length);
+        const bad = items.map((item, i) => ({ i, problems: [...recordProblems(item, def.expectHost, def), ...(def.itemProblems?.(item) ?? [])] })).filter((b) => b.problems.length);
         const evidence = items.slice(0, 3).map((item) => `${item.title} | ${item.composer ?? '?'} | ${item.pageUrl}`);
         if (bad.length) return result('warn', `${def.name}: ${bad.length} of ${items.length} records are malformed or incomplete.`, [...bad.map((b) => `record ${b.i + 1}: ${b.problems.join(', ')}`), ...evidence], { malformed: bad.length });
+        // Broken links: one HEAD request for the first download link (headers only, nothing downloaded).
+        const link = def.checkLinks ? items.find((item) => item.access?.status === 'pdf')?.access.url : null;
+        if (link) {
+          try {
+            const head = await ctx.fetch(link, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'classical-sheet-music-finder-dev-assistant/0.1' } });
+            const type = head.headers?.get?.('content-type') ?? '?';
+            if (!head.ok || !/pdf/i.test(type)) return result('warn', `${def.name}: a "Download PDF" link is broken (HTTP ${head.status}, ${type}).`, [link, ...evidence], { brokenLink: true, status: head.status });
+            evidence.push(`HEAD ${link}: HTTP ${head.status}, ${type}`);
+          } catch (error) {
+            return result('warn', `${def.name}: a "Download PDF" link could not be checked (${error.name}).`, [link, ...evidence], { brokenLink: true });
+          }
+        }
         return result('pass', `${def.name}: ${items.length} well-formed records for "${def.probe}".`, evidence, { records: items.length });
       } catch (error) {
         return result('fail', `${def.name} search failed: ${error.message.slice(0, 160)}`, [error.name], { error: error.name, auth: error.name === 'SourceAuthError', rateLimited: error.name === 'SourceBusyError' });

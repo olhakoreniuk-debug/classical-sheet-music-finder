@@ -79,6 +79,10 @@ Read the diagram from top to bottom:
 4. **Adapters** in `src/adapters/` implement the ports, one folder per technology.
 5. **External systems**: IMSLP, the OpenScore Lieder git clone, Mutopia (later),
    MuseScore, Backblaze B2, PostgreSQL and the local disk (temporary files).
+   Federated search (Discover, 007 Georgio) also queries Europeana and the
+   Internet Archive live through the `ExternalCatalogSearch` port
+   (`src/adapters/europeana/`, `src/adapters/internetArchive/`); nothing from
+   them is imported or stored.
 
 ### Planned folder layout
 
@@ -399,6 +403,10 @@ private. Only then is `visibility` set to `public`.
   OpenScore's work, not automatically the composition or the poem. Its
   maintainers have reported a few works wrongly assumed to be public domain, so
   Gate 2 reviews each song, including the poet's dates.
+- **Europeana** and **Internet Archive** (live search only): results link to
+  the source and show its rights statement only when the record has one;
+  nothing is downloaded or stored. Internet Archive lending-library scans are
+  shown as records, never as downloads.
 
 This architecture records and enforces decisions; it does not replace legal
 advice. Before the website launches, the rules for the chosen countries should

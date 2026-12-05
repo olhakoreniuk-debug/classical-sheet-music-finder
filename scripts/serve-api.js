@@ -32,6 +32,7 @@ import { runConversationTurn } from '../src/core/georgio/conversation.js';
 import { createChatModel, readChatModelConfig } from '../src/adapters/llm/chatModel.js';
 import { createLiederCatalog } from '../src/adapters/openscore/liederCatalog.js';
 import { createEuropeanaSearch } from '../src/adapters/europeana/europeanaSearch.js';
+import { createInternetArchiveSearch } from '../src/adapters/internetArchive/internetArchiveSearch.js';
 import { readApiConfig } from '../src/web/apiConfig.js';
 import { loadContract } from '../src/web/contract.js';
 import { createApp } from '../src/web/createApp.js';
@@ -51,7 +52,8 @@ const imslpGate = createImslpGate();
 const lieder = createLiederCatalog();
 // Europeana: server-side key only (EUROPEANA_API_KEY); without it the source reports 'not-configured'.
 const europeana = createEuropeanaSearch({ apiKey: process.env.EUROPEANA_API_KEY });
-const externalSources = [createImslpSearch({ gate: imslpGate }), lieder, europeana];
+// Internet Archive: public APIs, no key.
+const externalSources = [createImslpSearch({ gate: imslpGate }), lieder, europeana, createInternetArchiveSearch()];
 // 007 Georgio (deterministic deep search; no AI model, nothing imported).
 const georgioDeps = {
   listLocalWorks: (c) => listWorks(ports, c),

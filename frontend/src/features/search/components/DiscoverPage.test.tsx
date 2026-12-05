@@ -47,7 +47,7 @@ describe('DiscoverPage', () => {
     const { api, search } = apiWith();
     renderWithApi(<DiscoverPage />, api, { initialEntry: '/discover?q=erlk%C3%B6nig' });
     const results = await screen.findByRole('list', { name: 'Search results' });
-    expect(search).toHaveBeenCalledWith({ q: 'erlkönig', sources: 'local,imslp,openscore-lieder,europeana', limit: 10, page: 1 }, expect.anything());
+    expect(search).toHaveBeenCalledWith({ q: 'erlkönig', sources: 'local,imslp,openscore-lieder,europeana,internet-archive', limit: 10, page: 1 }, expect.anything());
 
     const items = within(results).getAllByRole('listitem').filter((li) => li.parentElement === results);
     const imslp = items[0]!;
@@ -71,7 +71,7 @@ describe('DiscoverPage', () => {
     await user.click(screen.getByLabelText('IMSLP'));
     await user.click(screen.getByRole('button', { name: 'Search' }));
     await screen.findByRole('list', { name: 'Search results' });
-    expect(search).toHaveBeenLastCalledWith({ q: 'erlkönig', sources: 'local,openscore-lieder,europeana', limit: 10, page: 1 }, expect.anything());
+    expect(search).toHaveBeenLastCalledWith({ q: 'erlkönig', sources: 'local,openscore-lieder,europeana,internet-archive', limit: 10, page: 1 }, expect.anything());
 
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await vi.waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), expect.anything()));
