@@ -40,7 +40,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 // Validates a postgres:// URL. Remote hosts must use sslmode=verify-full
 // (TLS with certificate and host name checks). Never echoes the URL.
-function parseDatabaseUrl(name, value) {
+export function parseDatabaseUrl(name, value) {
   let url;
   try {
     url = new URL(value.trim());

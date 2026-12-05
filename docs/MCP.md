@@ -197,9 +197,12 @@ mise exec -- npm run mcp          # starts the server; it waits for a client on 
 npm prints its "> script" banner on stdout, which corrupts the protocol. Use `node scripts/serve-mcp.js`
 (as `.mcp.json` does) or `npm run --silent mcp`.
 
-Configuration is optional and read from the project's `.env` (never committed): `DATABASE_URL` or
-`POSTGRES_*` for the local catalogue, `EUROPEANA_API_KEY` for Europeana. Without them those sources
-report `not-configured`; everything else works. The Groq key is not used.
+Configuration is optional and read from the project's `.env` (never committed):
+`MCP_DATABASE_URL` for the local catalogue (a **dedicated SELECT-only role**, see
+[section 15a](#15a-read-only-database-role-manual-setup-not-executed)) and `EUROPEANA_API_KEY` for
+Europeana. Without them those sources report `not-configured`; the four external sources work
+without any configuration. The application's `DATABASE_URL`, `DATABASE_DIRECT_URL` and `POSTGRES_*`
+are never used by the MCP server. The Groq key is not used.
 
 ## 13. Claude Code
 
@@ -276,8 +279,23 @@ real entry point without calling any source.
 
 ## 15. Security boundaries
 
-- Read-only: no database writes, imports, migrations, user administration, shell, filesystem or
-  secret-management tools. The database pool only runs the existing read queries.
+- Read-only tools: no database writes, imports, migrations, user administration, shell, filesystem
+  or secret-management tools.
+- Read-only database access, enforced by PostgreSQL, not only by the code
+  (`src/adapters/postgres/readOnlyAccess.js`):
+  1. **Dedicated credentials only.** The server reads only `MCP_DATABASE_URL`. An
+     `MCP_DATABASE_URL` identical to the application's `DATABASE_URL`/`DATABASE_DIRECT_URL`, or using
+     its role (or `POSTGRES_USER`), is refused before any connection.
+  2. **Verified before first use.** One read-only catalogue query checks the role: it must not be
+     superuser, have CREATEROLE, CREATEDB or BYPASSRLS, own any object, hold INSERT, UPDATE, DELETE
+     or TRUNCATE on any table, use sequences, or create in the database or schema `public`; and it
+     must be able to SELECT `works`, `sources` and `composers`. Otherwise the local catalogue is
+     disabled (`not-configured`) and the reason is logged on stderr (never the password). The check
+     runs on the first local query, not at startup; a connection failure is retried next time.
+  3. **Every statement in a READ ONLY transaction.** A `BEGIN` without `READ ONLY` is refused, and
+     PostgreSQL itself rejects any write ("cannot execute … in a read-only transaction"). Checked
+     against the local PostgreSQL 17: even its superuser could not create a table through it.
+- Without a verified read-only role, the server still works with the four external sources.
 - No arbitrary URL fetching: details and access are resolved only for the server's own results.
 - Every argument is validated (length, enums, ranges, ref format; unknown fields rejected).
 - Bounded: per-source deadlines from the core, 30 tool calls per minute, health checks at most once
@@ -287,6 +305,53 @@ real entry point without calling any source.
 - stdout carries protocol messages only; all diagnostics go to stderr.
 - Catalogue text (titles, descriptions) is untrusted source data, passed through as data.
 - Local only (stdio): no public HTTP endpoint, no Railway changes, no new hosting cost.
+
+## 15a. Read-only database role (manual setup, not executed)
+
+The MCP server never creates roles, changes grants, runs migrations or alters settings. These steps
+are for the database owner to run **only if and when you decide to** (for Neon, in the SQL Editor of
+your project, connected as the owner). Replace the placeholders; generate a new password; never
+reuse the owner's.
+
+```sql
+-- 1. A login role that can do nothing but read.
+CREATE ROLE mcp_readonly LOGIN PASSWORD '<new strong password>'
+  NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+
+-- 2. Read access to the three catalogue tables only.
+GRANT CONNECT ON DATABASE <database> TO mcp_readonly;
+GRANT USAGE ON SCHEMA public TO mcp_readonly;
+GRANT SELECT ON public.works, public.sources, public.composers TO mcp_readonly;
+
+-- 3. Optional extra layer: every session of this role starts read-only.
+ALTER ROLE mcp_readonly SET default_transaction_read_only = on;
+```
+
+Then, as `mcp_readonly`, check what the role can do (the same check the server runs). Every column
+except `rolname` must be `false` and `unreadable_tables` must be empty:
+
+```sql
+SELECT r.rolname, r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls,
+       has_database_privilege(current_user, current_database(), 'CREATE') AS can_create_in_database,
+       has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_in_public
+FROM pg_roles r WHERE r.rolname = current_user;
+```
+
+If `can_create_in_public` is `true`, the database still grants CREATE on schema `public` to every
+role (PostgreSQL 14 and older): `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` fixes it, but affects
+all roles, so decide deliberately. The server's full check also refuses roles that own objects,
+can write any table or use sequences.
+
+Finally, put the role's connection string in `.env` (never commit it). For Neon, use the pooled host
+and `sslmode=verify-full`:
+
+```
+MCP_DATABASE_URL=postgresql://mcp_readonly:<password>@<pooled-host>/<database>?sslmode=verify-full
+```
+
+On the next local query the server verifies the role; `check_source_health` then reports `local`
+as `healthy` (or `not-configured`, with the reason on stderr, if the role can write). To undo:
+`DROP ROLE mcp_readonly;` (as the owner) and remove the line from `.env`.
 
 ## 16. Limitations
 

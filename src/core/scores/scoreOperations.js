@@ -35,7 +35,7 @@ export const SOURCE_CATALOGUE = [
     code: 'local', name: 'This catalogue', kind: 'local', website: null,
     description: 'Works imported into this project\'s own PostgreSQL catalogue (from IMSLP metadata).',
     capabilities: ['search', 'details'],
-    configuration: 'Needs a database connection (DATABASE_URL or POSTGRES_*).',
+    configuration: 'Needs MCP_DATABASE_URL: a dedicated SELECT-only role, verified read-only before first use. The application\'s database credentials are never used.',
     limitations: ['Metadata only: no score files are stored.', 'Contains only what has been imported.'],
   },
   {
@@ -170,7 +170,8 @@ export function createScoreOperations(deps) {
         pageUrl: work.pageUrl ?? null, workId: work.id, licence: null, attribution: work.attribution ?? null, files: [], filesListed: false, alsoAt: [],
       };
     } catch (error) {
-      if (error?.name === 'WorkNotFoundError') return null;
+      // Unknown work, or the local catalogue is disabled (e.g. its database role was refused).
+      if (error?.name === 'WorkNotFoundError' || error?.name === 'SourceNotConfiguredError') return null;
       throw new ScoreOperationError('SOURCE_UNAVAILABLE', 'The local catalogue could not be read.', true);
     }
   }

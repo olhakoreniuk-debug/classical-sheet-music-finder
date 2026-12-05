@@ -590,6 +590,10 @@ de-duplication, access classification) and does not need the Groq key.
 - Resources `scores://sources` and `scores://help`; five research playbooks as MCP prompts.
 - Start it by hand with `mise exec -- npm run mcp` (stdio). Claude Code picks it up from the committed
   `.mcp.json` after you approve it.
+- Database access is read-only at the PostgreSQL level: the local catalogue is used only through a
+  dedicated SELECT-only role in `MCP_DATABASE_URL`, verified before first use, with every statement in a
+  READ ONLY transaction. The application's database credentials are never used; without such a role the
+  server works with the four external sources. The role is set up manually (instructions in the docs).
 
 Full documentation, setup on Windows and the test commands: [docs/MCP.md](docs/MCP.md).
 

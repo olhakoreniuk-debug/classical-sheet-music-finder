@@ -4,10 +4,11 @@
 // stdout carries MCP protocol messages ONLY: every diagnostic goes to stderr.
 // No source is contacted at startup; work happens only when a client calls a tool.
 //
-// Configuration (.env locally, optional):
-// The project .env is loaded by this script itself (see below).
-//   DATABASE_URL or POSTGRES_*   the local catalogue (without it: "local" is not-configured)
-//   EUROPEANA_API_KEY            Europeana (without it: not-configured)
+// Configuration (optional; the project .env is loaded by this script itself):
+//   MCP_DATABASE_URL    the local catalogue, through a DEDICATED SELECT-only role (docs/MCP.md).
+//                       The application's DATABASE_URL / POSTGRES_* are never used. Without a
+//                       verified read-only role, "local" is reported as not-configured.
+//   EUROPEANA_API_KEY   Europeana (without it: not-configured)
 
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ import { createEuropeanaSearch } from '../src/adapters/europeana/europeanaSearch
 import { createInternetArchiveSearch } from '../src/adapters/internetArchive/internetArchiveSearch.js';
 import { createMcpServer } from '../src/adapters/mcp/server.js';
 import { createScoreOperations } from '../src/core/scores/scoreOperations.js';
-import { createPool, resolveDbConfig } from '../src/adapters/postgres/db.js';
+import { createReadOnlyCatalogue } from '../src/adapters/postgres/readOnlyAccess.js';
 import { createPostgresWorkQueries } from '../src/adapters/postgres/catalogRepository.js';
 import { getWork } from '../src/core/catalog/getWork.js';
 import { listWorks } from '../src/core/catalog/listWorks.js';
@@ -35,16 +36,18 @@ const logger = { error: log, info: log, warn: log };
 console.log = (...args) => log(args.join(' '));
 console.info = console.log;
 
-// Local catalogue only when a database is configured (the pool connects lazily, on first use).
-let pool = null;
-let local = {};
-try {
-  pool = createPool(resolveDbConfig(process.env, 'pooled'), { max: 2 });
-  const ports = { workQueries: createPostgresWorkQueries(pool) };
-  local = { listLocalWorks: (criteria) => listWorks(ports, criteria), getLocalWork: (id) => getWork(ports, id) };
-} catch {
-  log('No database configured: the local catalogue is reported as not-configured.');
-}
+// Local catalogue: only through MCP_DATABASE_URL's dedicated role, verified read-only before
+// its first query; every statement runs in a READ ONLY transaction. The pool connects lazily.
+const catalogue = createReadOnlyCatalogue({
+  env: process.env,
+  logger,
+  makePorts: (db) => {
+    const ports = { workQueries: createPostgresWorkQueries(db) };
+    return { listLocalWorks: (criteria) => listWorks(ports, criteria), getLocalWork: (id) => getWork(ports, id) };
+  },
+});
+if (!catalogue.configured) log(`Local catalogue not configured: ${catalogue.reason}`);
+const local = catalogue.configured ? { listLocalWorks: catalogue.listLocalWorks, getLocalWork: catalogue.getLocalWork } : {};
 
 const imslpGate = createImslpGate();
 const lieder = createLiederCatalog();
@@ -61,7 +64,7 @@ const operations = createScoreOperations({
 });
 
 const handle = serveStdio(() => createMcpServer(operations, { logger }), { onerror: (error) => log(`transport error: ${error.message}`) });
-log('ready on stdio (read-only; Europeana ' + (europeana.configured ? 'configured' : 'not configured') + ', local catalogue ' + (pool ? 'configured' : 'not configured') + ').');
+log('ready on stdio (read-only; Europeana ' + (europeana.configured ? 'configured' : 'not configured') + ', local catalogue ' + (catalogue.configured ? `configured (read-only role "${catalogue.role}", verified on first use)` : 'not configured') + ').');
 
 let closing = false;
 async function shutdown(reason) {
@@ -69,7 +72,7 @@ async function shutdown(reason) {
   closing = true;
   log(`shutting down (${reason}).`);
   await handle.close().catch(() => {});
-  await pool?.end().catch(() => {});
+  await catalogue.end().catch(() => {});
   process.exit(0);
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
