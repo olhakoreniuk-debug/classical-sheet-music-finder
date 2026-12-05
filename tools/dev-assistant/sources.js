@@ -12,6 +12,7 @@
 //   requireComposer  optional (default true): false if the source lists creators without roles
 //   rawJson          optional: the raw probe must return valid JSON; rawShape(body) names an unexpected shape
 //   itemProblems(item)  optional: source-specific record checks (e.g. access and link formats)
+//   noiseProbe       optional: a query matching only non-musical documents; any result is a warning
 //   checkLinks       optional: HEAD-check the first "Download PDF" link (headers only)
 
 import { createImslpSearch } from '../../src/adapters/imslp/imslpSearch.js';
@@ -65,9 +66,12 @@ export const SOURCE_CHECKS = {
       if (access.status === 'pdf' && !/^https:\/\/archive\.org\/download\/[^/]+\/.+\.pdf$/i.test(access.url)) problems.push('PDF link not in the documented download form');
       if (access.status !== 'pdf' && (item.files ?? []).length) problems.push('files listed without a verified PDF');
       for (const file of item.files ?? []) if (file.format !== 'pdf') problems.push(`unexpected file format (${file.format})`);
+      if (Array.isArray(item.matchedTerms) && !item.matchedTerms.length) problems.push('not related to the search (no query term in the record)');
       return problems;
     },
     checkLinks: true,
+    // Regression (05/12/2026): education reports with the subject "Scores" were returned as scores.
+    noiseProbe: 'academic achievement test scores',
   },
 };
 

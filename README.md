@@ -623,8 +623,17 @@ The [Internet Archive](https://archive.org) holds digitised university-library s
 
 **Search strategy (two stages, verified against live responses on 05/12/2026).**
 
-1. *Search.* A plain query returns mostly recordings and videos (for "Purcell Dido and Aeneas", 131 items of every media type). The adapter therefore asks for `mediatype:texts AND subject:(score OR scores OR "vocal scores" OR "sheet music" OR partitur …)`, removes Lucene syntax from the user's words, requests at most 20 rows per page and caches results for 10 minutes. `mediatype:texts` alone is not proof: it also covers books about music.
-2. *Metadata verification.* For each candidate, the Metadata API record is read (at most 4 requests at a time, 8 s timeout, cached for an hour). An item is kept only with notation evidence in its own record: a score subject heading ("Operas -- Vocal scores with piano", "Scores featuring the voice"), a physical description ("1 vocal score (viii, 87 p.)") or the IMSLP mirror collection. A title alone never qualifies. Items whose own title says libretto, programme, discography or biography are dropped. A "Libretto" *subject* alone does not reject a vocal score: Novello's St Matthew Passion is catalogued under both.
+1. *Search.* A plain query returns mostly recordings and videos (for "Purcell Dido and Aeneas", 131 items of every media type). The adapter therefore asks for `mediatype:texts AND subject:(score OR scores OR "vocal scores" OR "sheet music" OR partitur …)`, removes Lucene syntax and punctuation from the user's words (an em dash makes the archive answer with an error), requests at most 20 rows per page and caches results for 10 minutes. `mediatype:texts` alone is not proof: it also covers books about music. A query with no word of three or more letters (for example just "di") is not sent at all.
+2. *Metadata verification.* Only search documents that already show notation evidence **and** relevance are verified: their Metadata API record is read (at most 4 requests at a time, 8 s timeout, cached for an hour). An item is kept only if its own record passes both checks below. Items whose own title says libretto, programme, discography or biography are dropped. A "Libretto" *subject* alone does not reject a vocal score: Novello's St Matthew Passion is catalogued under both.
+
+**Notation evidence** (`classifyNotation`). The word "score" on its own proves nothing: ERIC education reports carry the subject "Scores" (test scores), and one of them, ED494242 on school vouchers, reached production on 05/12/2026 as a "Download PDF". An item counts as notation only with:
+
+- *strong evidence*, any one of: an explicit heading ("Operas -- Vocal scores with piano", "Sheet music", "Scores featuring the voice", "-- Scores", "Partitions de poche"); a physical description of a score ("1 vocal score (viii, 87 p.)"); the IMSLP mirror; a sheet-music collection (the Library of Congress "american-sheet-music-1820-1860" records, which never say "score");
+- or *contextual evidence*: a bare "Score(s)" heading **together with** a heading that describes the music itself ("Galops", "Piano music", "Operas"), never with headings about teaching, testing, history or criticism.
+
+Subjects are read heading by heading (the Metadata API joins them into one "a; b; c" string). A title, `mediatype:texts` or a PDF is never evidence.
+
+**Relevance is enforced, not only used for ranking** (`relevanceOf`). The record (title, creators, subjects, description including an anthology's contents list, and IMSLP's work title for a mirror) must name at least 1 of 1-2 query words, or at least half of 3 or more ("Le nozze di Figaro Mozart": 2 of nozze, figaro, mozart). Alternative titles and languages count ("Figaro's Hochzeit" with creator Mozart; "Matthäus-Passion" with creator Bach). Results are ranked by words named in the title, then in the whole record, then open access before restricted.
 
 **PDF verification and access.** Download links are built only from file names listed in the item's metadata, in the documented form `https://archive.org/download/{identifier}/{file}`, with every path segment URL-encoded. No PDF is opened or downloaded at search time.
 
@@ -641,28 +650,32 @@ Rights are shown only when the record states them (`licenseurl`, e.g. "Public Do
 
 **Errors and limits.** HTTP 429 → "busy"; 5xx, timeouts (10 s search, 8 s per record), invalid JSON (errors may come back as HTTP 200 with a text body) and an unexpected response shape → "unavailable". A failed metadata request shows that item as "View at source" without a download; a 429 during verification stops the search as "busy". An Internet Archive failure never affects the other sources.
 
-**Live validation (05/12/2026).** First page (up to 20 results) of each query, every candidate checked through the Metadata API; download links were checked with HEAD requests only (open PDFs: HTTP 200 `application/pdf`; a lending copy's PDF: HTTP 401). "All media" is the plain query without the score filter; the difference is the recordings, videos and books that stage 1 excludes. The archive's ranking is not stable between requests, so a later run of a query with more than 20 matches can show a different page.
+**How Georgio turns the request into a search.** "Composer — Title" (em dash, en dash, " - " or ": ") is read as a composer and a title: "Mozart — Le nozze di Figaro" searches for "Le nozze di Figaro" by Mozart. Catalogue numbers need digits ("RV 703", "D.328", "K. 492"); only Hoboken numbers use Roman numerals, in capitals ("Hob. XVI:52"). Before 05/12/2026 the Italian "di" was read as Deutsch number "D. I", so Mozart and the title were dropped and every source was searched for "di".
 
-| Query | All media | Score-filtered | Examined | Notation kept | Download PDF | Digital score | View at source | Archival record | IMSLP mirrors (merged with IMSLP) | Same title, kept apart | Excluded in stage 2 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Handel Giulio Cesare | 65 | 2 | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 |
-| Purcell Dido and Aeneas | 131 | 9 | 9 | 9 | 2 | 0 | 0 | 7 | 1 | 2 | 0 |
-| Mozart Le nozze di Figaro | 478 | 28 | 20 | 20 | 12 | 0 | 0 | 8 | 0 | 4 | 0 |
-| Vivaldi Bajazet | 8 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
-| Monteverdi L'Orfeo | 43 | 3 | 3 | 3 | 2 | 0 | 0 | 1 | 1 | 0 | 0 |
-| Bach St Matthew Passion | 189 | 10 | 10 | 10 | 1 | 0 | 0 | 9 | 0 | 0 | 0 |
-| Schubert Winterreise | 210 | 3 | 3 | 3 | 1 | 0 | 0 | 2 | 0 | 0 | 0 |
+**Live validation after the relevance fix (05/12/2026).** Each query typed as the user types it ("Mozart — Le nozze di Figaro"), interpreted exactly as Georgio does, first page (up to 20 results). Download links were checked with HEAD requests only (open PDFs: HTTP 200 `application/pdf`; a lending copy's PDF: HTTP 401). The archive's ranking is not stable between requests, so a query with more than 20 matches can show a different page later.
 
-What the numbers mean in practice: Handel's *Giulio Cesare* appears only inside two restricted anthologies ("Arias for soprano", the Norton anthology), so no score of the opera is on offer. For *Dido and Aeneas* the open University of Toronto vocal score and the IMSLP mirror's full score are downloads; two lending copies with the same title are kept as records because their year differs, so they may be other editions. The four Figaro items with the same title are volumes 1-4 of one edition. For Winterreise, the only download is the matching file inside a user upload ("Lea Pocket Scores"); the other two results are anthologies. Several kept items are collections whose contents are not verified, and they are labelled as such.
+| Query | Sent to the archive | Examined | Retained | Removed (not relevant) | Download PDF | Archival record | IMSLP mirrors (merged with IMSLP) | ERIC documents |
+|---|---|---|---|---|---|---|---|---|
+| Mozart — Le nozze di Figaro | Le nozze di Figaro Mozart | 20 of 28 | 18 | 2 | 13 | 5 | 0 | 0 |
+| Purcell — Dido and Aeneas | Dido and Aeneas Purcell | 9 | 7 | 2 | 2 | 5 | 1 | 0 |
+| Handel — Giulio Cesare | Giulio Cesare Handel | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
+| Vivaldi — Bajazet | Bajazet Vivaldi | 1 | 1 | 0 | 1 | 0 | 1 | 0 |
+| Monteverdi — L'Orfeo | L'Orfeo Monteverdi | 3 | 3 | 0 | 2 | 1 | 1 | 0 |
+| Bach — St Matthew Passion | St Matthew Passion Bach | 10 | 10 | 0 | 1 | 9 | 0 | 0 |
+| Schubert — Winterreise | Winterreise Schubert | 3 | 2 | 1 | 1 | 1 | 0 | 0 |
+
+No result was "View digital score" or "View at source" on these pages. The five removed items are anthologies whose records do not name the requested work ("Operatic anthology", "Rock Pop Folk Songs", "Arias for mezzo-soprano", "The second book of tenor solos"). Every retained item names the work or the composer in its own record. Handel's *Giulio Cesare* appears only inside two restricted anthologies, so no score of the opera is on offer from the archive. The four Figaro items with the same title are volumes 1-4 of one edition. For Winterreise, the only download is the matching file inside a user upload ("Lea Pocket Scores", whose contents list names it). Collections are labelled "contents not verified" because only their records were read, not their pages.
+
+Through Georgio (rules path, real IMSLP, OpenScore Lieder and Internet Archive), "Mozart — Le nozze di Figaro" now returns the two IMSLP pages of *Le nozze di Figaro, K.492* followed by Internet Archive vocal scores of the opera, and no ERIC document.
 
 **Testing and verification.**
 
 ```powershell
-mise exec -- npm test                                          # includes test/internetArchive.test.js (real, trimmed records; no network)
-mise exec -- npm run agent:dev -- --task integrations          # live: includes the Internet Archive search, a raw probe and one HEAD check of a PDF link
+mise exec -- npm test                                          # includes test/internetArchive.test.js and test/internetArchiveRelevance.test.js (real, trimmed records; no network)
+mise exec -- npm run agent:dev -- --task integrations          # live: the Internet Archive search, a non-music probe, a raw probe and one HEAD check of a PDF link
 ```
 
-The Development Assistant diagnoses Internet Archive endpoint failures, 429, timeouts, invalid JSON, unexpected response shapes, incomplete records, unexpected file formats and broken "Download PDF" links (one HEAD request, nothing downloaded), each reported as specific to the Internet Archive when the other sources work.
+The Development Assistant diagnoses Internet Archive endpoint failures, 429, timeouts, invalid JSON, unexpected response shapes, incomplete records, unexpected file formats and broken "Download PDF" links (one HEAD request, nothing downloaded), each reported as specific to the Internet Archive when the other sources work. Because an HTTP 200 is not proof of correct results, it also searches a non-music probe ("academic achievement test scores", which matches about 2,000 education documents in the archive) and warns if any result comes back.
 
 ## Limitations and future work
 

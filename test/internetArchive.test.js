@@ -111,12 +111,15 @@ test('real multi-PDF upload: a download only for the file named after the search
   assert.equal(winterreise.access.status, 'pdf');
   assert.equal(winterreise.access.url, 'https://archive.org/download/lea-pocket-scores-dvg_202403/%23024%20Schubert%20-%20Winterreise%2C%20op.%2089.pdf');
   assert.deepEqual(winterreise.files.map((f) => f.url), [winterreise.access.url], 'not the unrelated Bach files');
-  const figaro = item(BULK, 'Mozart Le nozze di Figaro');
-  assert.equal(figaro.access.status, 'source-page');
-  assert.equal(figaro.access.label, 'View at source');
-  assert.deepEqual(figaro.files, []);
-  assert.match(figaro.documentType, /^Collection of 3 PDF files \(none named after the search\)$/);
-  assert.equal(item(SONGBOOK, 'Mozart Le nozze di Figaro').access.status, 'source-page');
+  // Listed in the upload's own contents (description), but no file of it in the item: the item page.
+  const corelli = item(BULK, 'Corelli Concerti Grossi');
+  assert.equal(corelli.access.status, 'source-page');
+  assert.equal(corelli.access.label, 'View at source');
+  assert.deepEqual(corelli.files, []);
+  assert.match(corelli.documentType, /^Collection of 3 PDF files \(none named after the search\)$/);
+  // Not named anywhere in the record: not a result at all (before the fix: "View at source").
+  assert.equal(item(BULK, 'Mozart Le nozze di Figaro'), null);
+  assert.equal(item(SONGBOOK, 'Mozart Le nozze di Figaro'), null);
 });
 
 test('audio, video and books about music are rejected; a title alone or mediatype:texts is not proof', () => {
@@ -142,7 +145,7 @@ test('metadata unavailable: the search document is shown as "View at source", no
 
 test('download links: built only from listed names, every segment encoded; unsafe and private names skipped', () => {
   assert.equal(downloadUrl('a b', 'dir/#1 x, y?.pdf'), 'https://archive.org/download/a%20b/dir/%231%20x%2C%20y%3F.pdf');
-  const crafted = { metadata: { identifier: 'x1', title: 'Score', mediatype: 'texts', subject: ['Scores'] },
+  const crafted = { metadata: { identifier: 'x1', title: 'Score', mediatype: 'texts', subject: ['Operas -- Scores'] },
     files: [{ name: '../evil.pdf', format: 'Text PDF' }, { name: '/abs.pdf', format: 'Text PDF' }, { name: 'p.pdf', format: 'Text PDF', private: 'true' }, { name: 'notes.txt', format: 'DjVuTXT' }] };
   const it = toScoreItem({ identifier: 'x1' }, crafted);
   assert.equal(it.access.status, 'record', 'no usable PDF and no page images');
@@ -156,6 +159,7 @@ test('helpers: Lucene syntax removed, query terms, creator roles and dates parse
   assert.deepEqual(queryTerms('Purcell Dido and Aeneas'), ['purcell', 'dido', 'aeneas']);
   assert.deepEqual(parseCreator('Purcell, Henry, 1659-1695, composer.'), { name: 'Purcell, Henry', role: 'composer' });
   assert.deepEqual(parseCreator('Atkins, Ivor, 1869-1953'), { name: 'Atkins, Ivor', role: null });
+  assert.deepEqual(parseCreator('Mozart, Wolfgang Amadeus, 1756-1791.'), { name: 'Mozart, Wolfgang Amadeus', role: null });
   assert.equal(notationEvidence(MIRROR.metadata), 'IMSLP mirror');
   assert.equal(notationEvidence(TORONTO.metadata), 'Operas -- Vocal scores with piano');
   assert.equal(notationEvidence({ description: '1 vocal score (viii, 87 p.) ; 26 cm' }), '1 vocal score (viii, 87 p.) ; 26 cm');
@@ -182,7 +186,9 @@ test('search: score filter in stage 1, bounded metadata verification in stage 2,
   assert.match(first.searchParams.get('q'), /^\(Purcell Dido and Aeneas\) AND mediatype:texts AND subject:\(score OR scores/);
   assert.deepEqual([first.searchParams.get('rows'), first.searchParams.get('page'), first.searchParams.get('output')], ['10', '1', 'json']);
   assert.doesNotMatch(fetchFn.calls.map((c) => c.url).join(' '), /key|token|secret/i);
-  assert.equal(fetchFn.calls.filter((c) => c.url.includes('/metadata/')).length, 5, 'the audio doc is not even verified');
+  // Only the two Dido scores are notation AND relevant in the search record: the audio doc,
+  // the Vivaldi mirror, the St Matthew Passion and the anthology cost no metadata request.
+  assert.equal(fetchFn.calls.filter((c) => c.url.includes('/metadata/')).length, 2);
   assert.ok(fetchFn.maxInFlight() <= 2, 'metadata requests are bounded');
   assert.equal(hasMore, false, '9 found, 10 per page');
   assert.equal(items[0].pageUrl, 'https://archive.org/details/31761058016775', 'names more of the search: first');

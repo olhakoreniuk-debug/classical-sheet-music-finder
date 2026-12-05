@@ -31,8 +31,26 @@ const DOWNLOAD = 'https://archive.org/download/';
 const USER_AGENT = 'classical-sheet-music-finder/0.1';
 
 const SCORE_SUBJECTS = 'subject:(score OR scores OR "vocal scores" OR "sheet music" OR partitur OR partituren OR partition OR partitions OR partitura OR partiture)';
-const NOTATION = /\bscores?\b|vocal scores?|sheet music|partitur|partition|partitura|spartit|musical notation|notated music|klavierauszug/i;
-const PHYSICAL_SCORE = /\b\d*\s*(vocal|full|study|miniature|piano|choral|close)?\s*scores?\b\s*\(/i; // "1 vocal score (viii, 87 p.)"
+// ---- Notation evidence (see classifyNotation). "Score(s)" on its own is NOT evidence:
+// ERIC education reports carry the subject "Scores" (test scores). Verified 05/12/2026.
+// Strong: each alone shows that the item is notated music.
+const NOTATION_SUBJECT = new RegExp([
+  String.raw`vocal scores?`, String.raw`sheet[\s_-]?music`, String.raw`scores? featuring`,
+  String.raw`--\s*(?:scores?|parts|vocal scores?(?: with [\p{L} ]+)?|scores and parts|excerpts,? vocal scores?)\s*$`, // LCSH "Operas -- Vocal scores with piano"
+  String.raw`\b(?:full|study|miniature|piano|chorus|choral|close|organ|pocket) scores?\b`,
+  String.raw`\bscores? (?:with|for) (?:piano|orchestra|organ|voice|voices|chorus)`,
+  // French "partition(s)" ("Partitions de poche"), but not the mathematical sense.
+  String.raw`partitur(?:en)?\b`, String.raw`\bpartitions?\b(?!\s*\((?:math|computer))`, String.raw`\bpartitura\b`, String.raw`\bspartit`, String.raw`klavierauszug`,
+  String.raw`musical notation`, String.raw`notated music`, String.raw`printed music`,
+].join('|'), 'iu');
+// "1 vocal score (viii, 87 p.)", "1 study score (277 pages)": a count, "score", then pages.
+const PHYSICAL_SCORE = /(?:^|[;:.]\s*)\d+\s+(?:vocal |full |study |miniature |piano |chorus |choral |close |pocket )?scores?\s*\([^)]*\b(?:p\.|pages?|leaves)/i;
+const SHEET_MUSIC_COLLECTION = /^(?:imslp|.*sheet[-_]?music.*|.*musicalscores?.*|.*musicscores?.*)$/i;
+// Contextual: a bare "Score(s)" subject counts only together with a music subject heading
+// that describes the music itself, not teaching, testing or writing about it.
+const GENERIC_SCORE_SUBJECT = /^\s*(?:music\s*--\s*)?scores?\s*$/i;
+const MUSIC_FORM_SUBJECT = /\b(?:music|operas?|oratorios?|cantatas?|masses|motets?|madrigals?|symphon\p{L}*|sonatas?|songs?|lieder|arias?|choruses|part-songs|hymns?|galops?|waltz(?:es)?|marches|polkas?|quadrilles|quartets?|concertos?|overtures?|suites?|fugues?|preludes?|nocturnes?|passions?)\b/iu;
+const NOT_THE_MUSIC_ITSELF = /educat|teach|instruct|student|curricul|assessment|achievement|\btest(?:s|ing)?\b|history and criticism|analysis|appreciation|bibliograph|discograph|biograph|criticism|periodicals|programs?\b/i;
 const NOT_A_SCORE = /\b(concert programs?|programmes?|librettos?|discography|sound recordings?|biograph|history and criticism|criticism, interpretation)\b/i;
 const MANUSCRIPT = /manuscript|autograph|handschrift|manoscritt/i;
 const VOCAL = /vocal scores?|klavierauszug|piano[- ]vocal|chant et piano|canto e pianoforte/i;
@@ -44,10 +62,16 @@ const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 const list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string');
 const one = (v) => cleanText(list(v)[0] ?? null);
+// Subject headings, one per entry: the Metadata API often returns them as ONE string joined
+// with "; " (search results return a list), verified 05/12/2026.
+const subjectsOf = (meta) => list(meta.subject).flatMap((s) => s.split(/\s*;\s*/)).map((s) => s.trim()).filter(Boolean);
 
-/** Removes Lucene syntax from user text, so it is searched as words. */
+/**
+ * User text as plain words: Lucene syntax, dashes and other punctuation removed
+ * (an em dash made the archive answer with an error string), apostrophes kept.
+ */
 export function toQueryText(q) {
-  return cleanText(String(q).replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').replace(/\b(AND|OR|NOT|TO)\b/g, ' ')) ?? '';
+  return cleanText(String(q).replace(/[^\p{L}\p{N}'’\s]/gu, ' ').replace(/\b(AND|OR|NOT|TO)\b/g, ' ')) ?? '';
 }
 
 const STOP_WORDS = new Set(['the', 'and', 'for', 'von', 'der', 'die', 'das', 'les', 'des', 'del', 'della', 'una', 'und', 'with', 'from', 'opera', 'score']);
@@ -57,11 +81,28 @@ export function queryTerms(q) {
   return [...new Set(matchKey(q).split(' ').filter((w) => w.length >= 3 && !STOP_WORDS.has(w)))];
 }
 
-const hits = (terms, text) => { const key = ` ${matchKey(text)} `; return terms.filter((t) => key.includes(` ${t} `) || key.includes(` ${t}`)).length; };
+/** The terms that occur in the text as whole words (a plural or possessive "s" allowed). */
+const matched = (terms, text) => { const key = ` ${matchKey(text)} `; return terms.filter((t) => key.includes(` ${t} `) || key.includes(` ${t}s `)); };
+const hits = (terms, text) => matched(terms, text).length;
+
+/** How many query terms an item must name: 1 of 1-2 terms, otherwise at least half. */
+export const requiredMatches = (terms) => (terms.length <= 2 ? Math.min(1, terms.length) : Math.ceil(terms.length / 2));
+
+/**
+ * Relevance to the search: query terms found in the record's own title, creators, subjects,
+ * description (e.g. an anthology's contents list) or IMSLP work title. Alternative titles and
+ * languages count ("Figaro's Hochzeit", "Matthäus-Passion" with creator Bach).
+ */
+export function relevanceOf(meta, terms, extra = '') {
+  const title = one(meta.title) ?? '';
+  const record = [title, ...list(meta.creator), ...list(meta.subject), ...list(meta.description).map((d) => d.slice(0, 5000)), extra].join(' ');
+  const found = matched(terms, record);
+  return { found, inTitle: matched(terms, title), relevant: terms.length > 0 && found.length >= requiredMatches(terms) };
+}
 
 /** "Purcell, Henry, 1659-1695, composer" -> { name: 'Purcell, Henry', role: 'composer' }. */
 export function parseCreator(raw) {
-  const text = cleanText(raw);
+  const text = cleanText(raw)?.replace(/\.$/, ''); // "Mozart, Wolfgang Amadeus, 1756-1791."
   if (!text) return null;
   const role = /,\s*(composer|arranger|editor|lyricist|librettist|translator|compiler|author)\.?$/i.exec(text)?.[1]?.toLowerCase() ?? null;
   const name = cleanText(text.replace(/,\s*(composer|arranger|editor|lyricist|librettist|translator|compiler|author)\.?$/i, '').replace(/,\s*\d{3,4}\??-(\d{3,4}\??)?$/, '').replace(/,\s*(b\.|d\.|fl\.)\s*\d{3,4}$/, ''));
@@ -73,17 +114,33 @@ export function downloadUrl(identifier, fileName) {
   return `${DOWNLOAD}${encodeURIComponent(identifier)}/${fileName.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-/** Evidence that a search document or metadata record is notation (not a book about music). */
-export function notationEvidence(meta) {
-  const subjects = list(meta.subject);
-  const descriptions = list(meta.description);
+/**
+ * Is this record notated music? Returns { strength, evidence } or null.
+ *   strong:     an explicit score/sheet-music subject heading, a physical description of a
+ *               score, the IMSLP mirror or a sheet-music collection;
+ *   contextual: a bare "Score(s)" subject together with a heading describing the music itself
+ *               ("Galops", "Piano music", "Operas"); never with education or testing headings.
+ * A title, "mediatype:texts" or a PDF alone is never evidence.
+ */
+export function classifyNotation(meta) {
+  const subjects = subjectsOf(meta);
   const collections = list(meta.collection);
-  if (collections.includes('imslp')) return 'IMSLP mirror';
-  const subject = subjects.find((s) => NOTATION.test(s));
-  if (subject) return subject;
-  const physical = descriptions.find((d) => PHYSICAL_SCORE.test(d));
-  if (physical) return physical;
+  if (collections.includes('imslp')) return { strength: 'strong', evidence: 'IMSLP mirror' };
+  const subject = subjects.find((s) => NOTATION_SUBJECT.test(s));
+  if (subject) return { strength: 'strong', evidence: subject };
+  const physical = list(meta.description).find((d) => PHYSICAL_SCORE.test(d));
+  if (physical) return { strength: 'strong', evidence: cleanText(physical).slice(0, 120) };
+  const collection = collections.find((c) => SHEET_MUSIC_COLLECTION.test(c));
+  if (collection) return { strength: 'strong', evidence: `collection ${collection}` };
+  const musical = subjects.filter((s) => MUSIC_FORM_SUBJECT.test(s) && !NOT_THE_MUSIC_ITSELF.test(s));
+  const generic = subjects.find((s) => GENERIC_SCORE_SUBJECT.test(s));
+  if (generic && musical.length) return { strength: 'contextual', evidence: `${generic} + ${musical[0]}` };
   return null;
+}
+
+/** The notation evidence as text, or null (kept for callers and diagnostics). */
+export function notationEvidence(meta) {
+  return classifyNotation(meta)?.evidence ?? null;
 }
 
 /** IMSLP mirror items keep IMSLP's own record: its composer and page (https). */
@@ -109,11 +166,17 @@ export function toScoreItem(doc, metadataResponse, { terms = [] } = {}) {
   const identifier = cleanText(meta?.identifier ?? doc?.identifier);
   if (!identifier || !IDENTIFIER.test(identifier)) return null;
   if (one(meta.mediatype) && one(meta.mediatype) !== 'texts') return null;
-  const evidence = notationEvidence(meta);
-  if (!evidence) return null;
+  const notation = classifyNotation(meta);
+  if (!notation) return null;
+  const evidence = notation.evidence;
   const subjects = list(meta.subject).join(' ');
   const title = one(meta.title);
   if (!title) return null;
+  // Relevance is enforced, not only used for sorting: a record that does not name enough of
+  // the search (title, creators, subjects, contents, IMSLP work title) is not a result.
+  const imslpTitle = cleanText(metadataResponse?.['imslp-item']?.intvals?.worktitle) ?? '';
+  const relevance = terms.length ? relevanceOf(meta, terms, imslpTitle) : null;
+  if (relevance && !relevance.relevant) return null;
   // A libretto, programme or study whose own title says so. Subjects alone do not decide:
   // a vocal score is often also catalogued under "Libretto" or "History and criticism".
   if (NOT_A_SCORE.test(title) && !PHYSICAL_SCORE.test(list(meta.description).join(' ')) && !list(meta.collection).includes('imslp')) return null;
@@ -156,9 +219,8 @@ export function toScoreItem(doc, metadataResponse, { terms = [] } = {}) {
   const descriptions = list(meta.description).map((d) => cleanText(d)).filter(Boolean);
   const physical = descriptions.find((d) => PHYSICAL_SCORE.test(d));
   const text = `${title} ${subjects} ${descriptions.join(' ')}`;
-  const relevance = terms.length ? hits(terms, `${title} ${creators.map((c) => c.name).join(' ')}`) : 0;
   // A collection, or a volume whose title does not name the searched work (e.g. "Opera arias").
-  const namesWork = !terms.length || hits(terms, title) > 0;
+  const namesWork = !terms.length || hits(terms, `${title} ${imslpTitle}`) > 0;
   const anthology = !isMirror && (/anthology|collections?\b|selected|arias for|choruses|album/i.test(`${title} ${subjects}`) || !namesWork);
   const documentType = isMirror ? 'Score (IMSLP mirror)'
     : bulk ? `Collection of ${originals.length} PDF files${chosen ? '' : ' (none named after the search)'}`
@@ -187,7 +249,10 @@ export function toScoreItem(doc, metadataResponse, { terms = [] } = {}) {
       .map((pdf) => ({ format: 'pdf', kind: 'pdf', url: downloadUrl(identifier, pdf.name) })),
     filesListed: files !== null,
     notationEvidence: evidence,
-    relevance,
+    notationStrength: notation.strength,
+    // Ranking: terms named in the title count double; then terms anywhere in the record.
+    relevance: relevance ? relevance.inTitle.length * 2 + relevance.found.length : 0,
+    matchedTerms: relevance?.found ?? [],
     restricted,
   };
 }
@@ -258,7 +323,10 @@ export function createInternetArchiveSearch(options = {}) {
     name: 'Internet Archive',
     async search({ q, limit, offset, signal }) {
       const words = toQueryText(q);
-      if (!words) return { items: [], hasMore: false };
+      const terms = queryTerms(words);
+      // Nothing to establish relevance with (e.g. only "di"): the archive's millions of texts
+      // would match on noise, so it is not asked at all.
+      if (!words || !terms.length) return { items: [], hasMore: false };
       const rows = Math.min(20, Math.max(1, limit));
       const page = Math.floor(offset / rows) + 1;
       const key = `${words.toLowerCase()}|${rows}|${page}`;
@@ -271,9 +339,11 @@ export function createInternetArchiveSearch(options = {}) {
       const docs = body?.response?.docs;
       if (!Array.isArray(docs)) throw new Error('Internet Archive returned an unexpected search response.');
 
-      const candidates = docs.filter((d) => d && typeof d.identifier === 'string' && IDENTIFIER.test(d.identifier) && notationEvidence(d));
+      // Only documents with notation evidence AND relevance in the search record itself are
+      // verified in stage 2 (no metadata request is spent on an unrelated document).
+      const candidates = docs.filter((d) => d && typeof d.identifier === 'string' && IDENTIFIER.test(d.identifier)
+        && classifyNotation(d) && relevanceOf(d, terms).relevant);
       const metas = await mapLimit(candidates, concurrency, (d) => metadata(d.identifier, signal));
-      const terms = queryTerms(words);
       const seen = new Set();
       const verified = candidates.map((d, i) => toScoreItem(d, metas[i], { terms })).filter((it) => it && !seen.has(it.pageUrl) && seen.add(it.pageUrl));
       // Items whose title and creators name more of the search first; on a tie, open access
