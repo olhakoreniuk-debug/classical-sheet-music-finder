@@ -1,18 +1,22 @@
 // Language model adapter (port: LanguageModel in core/georgio/conversation.js).
 // Talks to any OpenAI-compatible chat-completions API with plain fetch (no SDK).
-// Default: GroqCloud free tier, model openai/gpt-oss-20b (strict JSON-schema
-// output; verified in Groq's docs on 04/12/2026). Replace the provider or model
-// with environment variables only.
+// Default: GroqCloud, model openai/gpt-oss-20b, strict JSON-schema output.
+// Groq docs re-checked 05/12/2026: endpoint POST https://api.groq.com/openai/v1/chat/completions;
+// gpt-oss-20b is a production model with strict mode ("All fields must be required",
+// "additionalProperties: false"), reasoning_effort low|medium|high, temperature 0-2 and
+// max_completion_tokens (reasoning tokens count towards it). Errors use
+// {"error": {"message", "type", "code"}}; authentication is checked before anything else.
 //
 //   GEORGIO_LLM_API_KEY  (or GROQ_API_KEY)  backend only; never sent to the browser or logged
 //   GEORGIO_LLM_BASE_URL  default https://api.groq.com/openai/v1
 //   GEORGIO_LLM_MODEL     default openai/gpt-oss-20b
 //   GEORGIO_LLM_DAILY_LIMIT / GEORGIO_LLM_MINUTE_LIMIT  local caps below the free tier
 //
-// Errors are LanguageModelError with a reason ('not-configured', 'quota',
-// 'rate-limited', 'timeout', 'unavailable', 'bad-response'); the message never
-// contains the key or the prompt.
+// Every failure is a LanguageModelError with a safe category, the HTTP status and the
+// provider's error code (an identifier such as "invalid_api_key", nothing else). Never
+// stored or logged: the key, the Authorization header, prompts, conversations, response bodies.
 
+import Ajv2020 from 'ajv/dist/2020.js';
 import { LanguageModelError } from '../../core/georgio/conversation.js';
 
 export function readChatModelConfig(env) {
@@ -30,10 +34,45 @@ export function readChatModelConfig(env) {
   };
 }
 
+/** HTTP status -> safe category (see LanguageModelError). */
+export function categoryForStatus(status, code = null) {
+  // Groq validates the generated JSON and answers HTTP 400 json_validate_failed when it does not match
+  // (seen in production, 05/12/2026: clarificationOptions was null). output_parse*: the model's output
+  // could not be parsed at all ("bad-response"). Running out of max_completion_tokens is one possible
+  // cause (reasoning counts towards it), not a proven one; the code is kept in the log line to tell.
+  if (code === 'json_validate_failed') return 'schema-mismatch';
+  if (typeof code === 'string' && /^output_parse/.test(code)) return 'bad-response';
+  if (code === 'model_not_found' || code === 'model_decommissioned') return 'model-not-found';
+  if (status === 400 || status === 413 || status === 422) return 'bad-request';
+  if (status === 401) return 'auth';
+  if (status === 403) return 'forbidden';
+  if (status === 404) return 'model-not-found';
+  if (status === 408) return 'timeout';
+  if (status === 429) return 'rate-limited';
+  if (status >= 500 && status <= 599) return 'provider-error';
+  return 'unavailable';
+}
+
+/** The provider's error code, only if it is a plain identifier (never its message). */
+async function errorCode(response) {
+  try {
+    if (typeof response.text !== 'function') return null;
+    const body = JSON.parse((await response.text()).slice(0, 4000));
+    const code = body?.error?.code ?? body?.error?.type;
+    return typeof code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeoutMs = 20_000 } = {}) {
   const calls = [];
   let day = null;
   let dayCount = 0;
+  const ajv = new Ajv2020({ strict: false, allErrors: false });
+  const validators = new Map();
+  let provider = null;
+  try { provider = new URL(config.baseUrl).hostname; } catch { /* reported as null */ }
 
   /** Local caps, so a busy day cannot run past the provider's free tier. */
   function reserve() {
@@ -46,9 +85,16 @@ export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeo
     calls.push(t);
   }
 
+  function validatorFor(schemaName, schema) {
+    const key = `${schemaName}:${JSON.stringify(schema)}`;
+    if (!validators.has(key)) validators.set(key, ajv.compile(schema));
+    return validators.get(key);
+  }
+
   return {
     available: Boolean(config.apiKey),
     name: config.model,
+    provider,
     /**
      * One chat completion whose answer must be JSON matching `schema` (strict).
      * @param {{ system: string, messages: { role: 'user'|'assistant', content: string }[], schemaName: string, schema: object, maxTokens?: number, signal?: AbortSignal }} request
@@ -72,20 +118,32 @@ export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeo
           }),
         });
       } catch (error) {
-        throw new LanguageModelError(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'unavailable');
+        // DNS, refused connection, TLS: "network"; our deadline or the caller's abort: "timeout".
+        throw new LanguageModelError(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'network');
       }
-      if (response.status === 429) {
+      if (!response.ok) {
+        const code = await errorCode(response);
         const retryAfter = Number(response.headers?.get?.('retry-after'));
-        throw new LanguageModelError('rate-limited', Number.isFinite(retryAfter) ? retryAfter : null);
+        throw new LanguageModelError(categoryForStatus(response.status, code), response.status === 429 && Number.isFinite(retryAfter) ? retryAfter : null, response.status, code);
       }
-      if (!response.ok) throw new LanguageModelError('unavailable', null, response.status);
+      let choice;
       try {
-        const body = await response.json();
-        const content = body?.choices?.[0]?.message?.content;
-        return JSON.parse(content);
+        choice = (await response.json())?.choices?.[0];
       } catch {
-        throw new LanguageModelError('bad-response');
+        throw new LanguageModelError('bad-response', null, response.status, 'invalid_json');
       }
+      // Reasoning tokens count towards max_completion_tokens: a cut-off answer is not a bad model.
+      if (choice?.finish_reason === 'length') throw new LanguageModelError('truncated', null, response.status, 'finish_reason_length');
+      const content = choice?.message?.content;
+      if (typeof content !== 'string') throw new LanguageModelError('bad-response', null, response.status, 'no_content'); // JSON.parse(null) would "succeed"
+      let parsed;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        throw new LanguageModelError('bad-response', null, response.status, 'content_not_json');
+      }
+      if (!validatorFor(schemaName, schema)(parsed)) throw new LanguageModelError('schema-mismatch', null, response.status, 'output_schema_mismatch');
+      return parsed;
     },
   };
 }

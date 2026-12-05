@@ -2224,7 +2224,7 @@ components:
           required: [model, status]
           properties:
             model: { type: ['string', 'null'] }
-            status: { type: string, enum: [used, not-configured, quota, rate-limited, timeout, unavailable, bad-response] }
+            status: { type: string, enum: [used, not-configured, quota, bad-request, auth, forbidden, model-not-found, rate-limited, timeout, network, provider-error, unavailable, bad-response, truncated, schema-mismatch], description: 'used, or why the language model could not be used (Georgio then falls back to built-in rules).' }
         constraints: { $ref: '#/components/schemas/GeorgioConstraints' }
         changes: { type: array, items: { type: string } }
         state: { $ref: '#/components/schemas/GeorgioConversationState' }

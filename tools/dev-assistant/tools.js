@@ -5,6 +5,8 @@
 // Side effects go through `ctx` (runner, fetch, database, contract loader), so
 // tests replace them with fakes.
 
+import { createChatModel, readChatModelConfig } from '../../src/adapters/llm/chatModel.js';
+import { EXPLAIN_SCHEMA, EXPLAIN_SYSTEM, INTENT_SCHEMA, MODEL_TOKENS, UNDERSTAND_SYSTEM } from '../../src/core/georgio/conversation.js';
 import { SOURCE_CHECKS, recordProblems } from './sources.js';
 import { ROOT, redact, validateArgs } from './safety.js';
 
@@ -57,7 +59,57 @@ export function changedAreas(paths) {
 
 // ---------- tools ----------
 
+// Why the Georgio language model is not usable, in words (category from LanguageModelError).
+const LLM_DIAGNOSIS = {
+  auth: 'rejects the API key (authentication): check GEORGIO_LLM_API_KEY on the server',
+  forbidden: 'denies access to this model or account (HTTP 403)',
+  'model-not-found': 'does not offer this model or endpoint: check GEORGIO_LLM_MODEL and GEORGIO_LLM_BASE_URL',
+  'bad-request': "rejects the request as invalid or unsupported: a parameter or the structured-output schema is not accepted",
+  'schema-mismatch': 'answers, but not with JSON matching the structured-output schema',
+  truncated: 'stops before finishing the answer (max_completion_tokens reached; reasoning tokens count towards it)',
+  'bad-response': 'answers without usable JSON content',
+  'rate-limited': 'rate limit reached (HTTP 429): try again later',
+  quota: 'local daily/minute cap reached',
+  timeout: 'did not answer in time',
+  network: 'cannot be reached (connection or DNS failure)',
+  'provider-error': 'has a server-side failure (HTTP 5xx)',
+  unavailable: 'answers with an unexpected HTTP status',
+};
+
 export const TOOLS = {
+  check_language_model: {
+    description: 'Checks the Georgio language model. Without --allow-llm-call it only reads the configuration; with it, it sends one tiny structured-output request per Georgio schema (intent, explanation) and classifies the answer.',
+    args: {},
+    async run(_args, ctx) {
+      const config = readChatModelConfig(ctx.env ?? {});
+      const where = `${config.model} at ${(() => { try { return new URL(config.baseUrl).hostname; } catch { return config.baseUrl; } })()}`;
+      if (!config.apiKey) return result('skipped', `Georgio language model is not configured (GEORGIO_LLM_API_KEY not set): Georgio uses its built-in rules. A configuration limitation, not an outage.`, [where], { notConfigured: true });
+      if (!ctx.allowLlmCall) return result('skipped', `Georgio language model is configured (${where}); the live check was not run because it uses API quota. Re-run with --allow-llm-call to test it.`, [where], { needsAuthorization: true });
+      const model = (ctx.createLanguageModel ?? ((c) => createChatModel(c, { fetchFn: ctx.fetch })))(config);
+      const probes = [
+        { stage: 'intent', system: UNDERSTAND_SYSTEM, schemaName: 'georgio_intent', schema: INTENT_SCHEMA, maxTokens: MODEL_TOKENS.intent, content: JSON.stringify({ currentConstraints: {}, earlierResults: [], questionsAlreadyAsked: [], message: 'Mozart: Le nozze di Figaro' }) },
+        { stage: 'explanation', system: EXPLAIN_SYSTEM, schemaName: 'georgio_explanation', schema: EXPLAIN_SCHEMA, maxTokens: MODEL_TOKENS.explanation, content: JSON.stringify({ request: { title: 'Le nozze di Figaro' }, results: [{ ref: 1, title: 'Le nozze di Figaro, K.492', composer: 'Mozart, Wolfgang Amadeus', source: 'imslp' }] }) },
+      ];
+      const evidence = [where];
+      const failures = [];
+      for (const probe of probes) {
+        const started = Date.now();
+        try {
+          // Georgio's real prompts and budgets, so the check reproduces production requests exactly.
+          await model.completeJson({ system: probe.system, messages: [{ role: 'user', content: probe.content }], schemaName: probe.schemaName, schema: probe.schema, maxTokens: probe.maxTokens });
+          evidence.push(`${probe.stage}: valid structured output (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+        } catch (error) {
+          const category = error?.reason ?? 'bad-response';
+          failures.push({ stage: probe.stage, category, status: error?.status ?? null, code: error?.code ?? null });
+          evidence.push(`${probe.stage}: ${category}${error?.status ? ` HTTP ${error.status}` : ''}${error?.code ? ` code ${error.code}` : ''}`);
+        }
+      }
+      if (!failures.length) return result('pass', `Georgio language model ${where} answers with valid structured output for intent and explanation.`, evidence, { ok: true });
+      const first = failures[0];
+      return result('fail', `Georgio language model ${where} ${LLM_DIAGNOSIS[first.category] ?? first.category} (${first.stage}${first.status ? `, HTTP ${first.status}` : ''}${first.code ? `, code ${first.code}` : ''}). Georgio falls back to its built-in rules.`, evidence, { category: first.category, status: first.status, code: first.code, failures });
+    },
+  },
+
   inspect_git_changes: {
     description: 'Lists changed files (working tree and branch vs origin/main) and maps them to areas.',
     args: {},

@@ -17,15 +17,43 @@ import { interpretQuery } from '../music/interpretQuery.js';
 import { FORMS, GENRES, INSTRUMENTS, PERIODS, VOICES, parseKey } from '../music/vocabulary.js';
 import { SEARCH_SOURCES, cleanText, matchKey } from '../search/searchCatalogues.js';
 
+/**
+ * Why the language model could not be used. Categories (safe to log and to show):
+ *   not-configured   no key on the server          quota           local daily/minute cap
+ *   bad-request      HTTP 400/413/422 (invalid or unsupported request, e.g. a schema the provider rejects)
+ *   auth             HTTP 401 (missing or invalid key)            forbidden       HTTP 403
+ *   model-not-found  HTTP 404 (model or endpoint)                 rate-limited    HTTP 429
+ *   timeout          our deadline or HTTP 408                     network         DNS/connection failure
+ *   provider-error   HTTP 5xx                                     unavailable     any other HTTP status
+ *   bad-response     not JSON / no content                        truncated       cut off at max_completion_tokens
+ *   schema-mismatch  JSON that does not match the requested schema
+ * `status` is the HTTP status; `code` the provider's error identifier (e.g. "invalid_api_key"), never its message.
+ */
 export class LanguageModelError extends Error {
-  /** @param {'not-configured'|'quota'|'rate-limited'|'timeout'|'unavailable'|'bad-response'} reason */
-  constructor(reason, retryAfter = null, status = null) {
-    super(`Language model ${reason}${status ? ` (HTTP ${status})` : ''}`);
+  constructor(reason, retryAfter = null, status = null, code = null) {
+    super(`Language model ${reason}${status ? ` (HTTP ${status})` : ''}${code ? ` [${code}]` : ''}`);
     this.name = 'LanguageModelError';
     this.reason = reason;
     this.retryAfter = retryAfter;
+    this.status = status;
+    this.code = code;
   }
 }
+
+/** One log line with safe facts only: no key, header, prompt, conversation or response body. */
+export function languageModelLogLine(model, stage, error, fallback) {
+  const reason = error instanceof LanguageModelError ? error.reason : 'bad-response';
+  const facts = [
+    `stage=${stage}`, `provider=${model?.provider ?? 'unknown'}`, `model=${model?.name ?? 'unknown'}`,
+    `category=${reason}`, error?.status ? `status=${error.status}` : null, error?.code ? `code=${error.code}` : null, `fallback=${fallback}`,
+  ].filter(Boolean);
+  return `Georgio language model failed: ${facts.join(' ')}`;
+}
+
+// Completion budgets. gpt-oss reasoning tokens count towards max_completion_tokens (Groq docs), so the
+// budget covers reasoning plus the JSON; a budget that runs out mid-answer fails as truncated output.
+// Only generated tokens are billed, so a higher ceiling costs nothing when it is not used.
+export const MODEL_TOKENS = { intent: 1600, explanation: 1200 };
 
 export const CHAT_LIMITS = { maxMessageLength: 1000, maxHistory: 8, maxHistoryText: 600, maxLastResults: 6, maxAsked: 5, shownResults: 6 };
 
@@ -119,7 +147,7 @@ export const INTENT_SCHEMA = {
   },
 };
 
-const UNDERSTAND_SYSTEM = `You are the request interpreter of 007 Georgio, a classical sheet music research agent.
+export const UNDERSTAND_SYSTEM = `You are the request interpreter of 007 Georgio, a classical sheet music research agent.
 Turn the user's latest message into search constraints. You never answer with works or facts yourself.
 Return JSON only, matching the schema:
 - action: "search" (find music), "score_for_result" (the user wants the score/edition of an earlier result),
@@ -130,11 +158,15 @@ Return JSON only, matching the schema:
   language: an English language name ("Italian"). difficulty: easy | moderate | advanced. versionKind: original |
   arrangement | transcription | vocal-score | reduction. title = a work, aria, movement or song title;
   workTitle = the larger work (opera, oratorio, cycle). freeScoresOnly: true if the user wants free scores.
-- clear: constraint names the user explicitly drops ("any period" -> ["periods"]).
+- clear: an ARRAY, always: constraint names the user explicitly drops ("any period" -> ["periods"]); [] if none. Never null.
 - resultRef: number of the earlier result the user refers to (1-based), or null if unclear.
 - clarifyingQuestion: one short question only if it would materially improve the search and was not asked before;
-  otherwise null. clarificationOptions: 2-4 short answers. clarificationBlocking: true only if searching now is pointless.
-- reply: a one-sentence answer for action "answer", else null. Never invent works, composers, sources or links.`;
+  otherwise null.
+- clarificationOptions: an ARRAY, always: 2-4 short answers to clarifyingQuestion, or [] when there is no question.
+  Never null, even when clarifyingQuestion is null.
+- clarificationBlocking: true only if searching now is pointless; otherwise false (never null).
+- reply: a one-sentence answer for action "answer", else null. Never invent works, composers, sources or links.
+Only these fields may be null: resultRef, clarifyingQuestion, reply and the fields inside "set".`;
 
 /** Merges a validated intent into the constraints; returns the new constraints and the changed keys. */
 export function applyIntent(previous, intent) {
@@ -222,12 +254,12 @@ async function understand(deps, message, state) {
         ...state.history.map((h) => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text })),
         { role: 'user', content: JSON.stringify({ currentConstraints: state.constraints, earlierResults: state.lastResults.map(({ ref, title, composer }) => ({ ref, title, composer })), questionsAlreadyAsked: state.asked, message }) },
       ],
-      maxTokens: 700,
+      maxTokens: MODEL_TOKENS.intent,
     });
     return { intent: validateIntent(raw, state.lastResults), by: 'language-model', status: 'used' };
   } catch (error) {
-    const reason = error instanceof LanguageModelError ? error.reason : 'unavailable';
-    deps.logger?.error?.(`Georgio language model: ${reason}`);
+    const reason = error instanceof LanguageModelError ? error.reason : 'bad-response';
+    deps.logger?.error?.(languageModelLogLine(deps.languageModel, 'intent', error, 'built-in rules'));
     return { intent: interpretWithRules(message, state), by: 'rules', status: reason };
   }
 }
@@ -276,7 +308,7 @@ export const EXPLAIN_SCHEMA = {
   },
 };
 
-const EXPLAIN_SYSTEM = `You are 007 Georgio, a knowledgeable, friendly classical music research assistant.
+export const EXPLAIN_SYSTEM = `You are 007 Georgio, a knowledgeable, friendly classical music research assistant.
 Explain the search results to the user in at most 120 words. Use ONLY the facts in the JSON you are given;
 refer to results by their number. Say clearly when something is unknown or not documented. Preserve attribution
 notes (e.g. a pasticcio, a reused aria) exactly. Never add works, composers, keys, voice types, difficulty, links or URLs.
@@ -285,7 +317,9 @@ notes (e.g. a pasticcio, a reused aria) exactly. Never add works, composers, key
 institution's catalogue page (digital notation not confirmed), "record" = an archival record only, no notation online. Never call a record or a viewer a download.
 When "accessNote" is given, it is the exact meaning of "access" for that result: use it. A documentType that says
 "contents not verified" means the requested work is NOT confirmed to be inside: say so. You search sheet music only:
-recordings, videos and books about music are excluded on purpose (say so if the user asks for a recording).`;
+recordings, videos and books about music are excluded on purpose (say so if the user asks for a recording).
+Return JSON matching the schema: "message" is your explanation (a string); "highlights" is an ARRAY, always, of
+{ "ref": result number, "why": short reason } for the most relevant results, or [] if none stands out. Never null.`;
 
 /** Compact, verified facts about the results: the only thing the model sees. */
 export function evidenceForModel(results) {
@@ -341,7 +375,7 @@ async function explain(deps, results, constraints, status) {
   if (status !== 'used' || !deps.languageModel?.available || results.length === 0) return { text: templateExplanation(results, constraints), highlights: [] };
   try {
     const raw = await deps.languageModel.completeJson({
-      system: EXPLAIN_SYSTEM, schemaName: 'georgio_explanation', schema: EXPLAIN_SCHEMA, maxTokens: 600,
+      system: EXPLAIN_SYSTEM, schemaName: 'georgio_explanation', schema: EXPLAIN_SCHEMA, maxTokens: MODEL_TOKENS.explanation,
       messages: [{ role: 'user', content: JSON.stringify({ request: constraints, results: evidenceForModel(results) }) }],
     });
     const message = text(String(raw?.message ?? '').replace(/https?:\/\/\S+/g, ''), 1200);
@@ -350,7 +384,8 @@ async function explain(deps, results, constraints, status) {
       .filter((h) => Number.isInteger(h?.ref) && h.ref >= 1 && h.ref <= results.length && typeof h.why === 'string')
       .slice(0, 6).map((h) => ({ ref: h.ref, why: text(h.why.replace(/https?:\/\/\S+/g, ''), 200) }));
     return { text: message, highlights };
-  } catch {
+  } catch (error) {
+    deps.logger?.error?.(languageModelLogLine(deps.languageModel, 'explanation', error, 'template explanation'));
     return { text: templateExplanation(results, constraints), highlights: [] };
   }
 }

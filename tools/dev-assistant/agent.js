@@ -22,7 +22,8 @@ function plan(task, state) {
   const tests = [act('run_backend_tests', {}, 'Run the backend test suite.'), act('run_frontend_checks', { check: 'typecheck' }, 'Type-check the frontend.'), act('run_frontend_checks', { check: 'lint' }, 'Lint the frontend.'), act('run_frontend_checks', { check: 'tests' }, 'Run the frontend test suite.')];
   const health = [act('check_local_api_health', {}, 'Check the running local API.'), act('check_database_readonly', { scope: 'connectivity' }, 'Check database connectivity and migrations (read-only).'), act('check_database_readonly', { scope: 'integrity' }, 'Check catalogue data integrity (read-only).')];
   if (task === 'contract') return contract;
-  if (task === 'integrations') return integrations;
+  const llm = act('check_language_model', {}, 'Check the Georgio language model (live only with --allow-llm-call).');
+  if (task === 'integrations') return [...integrations, llm];
   if (task === 'tests') return tests;
   if (task === 'health') return health;
   // diagnose: observe the changes first, then check what they can break.
@@ -125,6 +126,10 @@ export function recommend(steps) {
     else if (raw[0]?.result.status === 'pass' && search[0].result.status === 'fail') add(`${name}'s endpoint answers, but the adapter fails: its response format may have changed. Inspect the ${name} adapter in src/adapters/ with a saved response.`, [...search, ...raw]);
     else if (search[0].result.status === 'warn') add(`${name} returns incomplete records (${search[0].result.evidence[0]}); check whether the adapter's parsing still matches the source.`, search);
   }
+  const llmFail = by('check_language_model', (s) => s.result.status === 'fail');
+  if (llmFail.length) add(`${llmFail[0].result.summary} Search keeps working; only the conversation is degraded.`, llmFail);
+  const llmAsk = by('check_language_model', (s) => s.result.data.needsAuthorization);
+  if (llmAsk.length) add('The Georgio language model is configured but was not called (it uses API quota): run `npm run agent:dev -- --task integrations --allow-llm-call` to test it.', llmAsk);
   const intact = by('check_database_readonly', (s) => s.args.scope === 'integrity' && s.result.status === 'pass');
   if (intact.length && by('check_external_source', (s) => s.result.status !== 'pass').length) add('The catalogue was verified intact (read-only); nothing needs repairing in the database.', intact);
   const apiDown = by('check_local_api_health', (s) => s.result.status === 'skipped');
