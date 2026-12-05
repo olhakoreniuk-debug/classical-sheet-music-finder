@@ -53,19 +53,51 @@ export function categoryForStatus(status, code = null) {
   return 'unavailable';
 }
 
-/** The provider's error code, only if it is a plain identifier (never its message). */
-async function errorCode(response) {
+/**
+ * From an error body, only: the provider's error code (a plain identifier), the schema field that
+ * failed validation and the expected/actual JSON types (e.g. "/clarificationOptions: expected array,
+ * got null"), and failed_generation (the model's own attempt, kept in memory for repair, never logged).
+ */
+async function readError(response) {
   try {
-    if (typeof response.text !== 'function') return null;
-    const body = JSON.parse((await response.text()).slice(0, 4000));
-    const code = body?.error?.code ?? body?.error?.type;
-    return typeof code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : null;
+    if (typeof response.text !== 'function') return {};
+    const error = JSON.parse((await response.text()).slice(0, 20_000))?.error ?? {};
+    const raw = error.code ?? error.type;
+    const code = typeof raw === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(raw) ? raw : null;
+    const message = typeof error.message === 'string' ? error.message : '';
+    const field = /jsonschema: '(\/[A-Za-z0-9_/]{0,120})'/.exec(message)?.[1];
+    const types = /expected ([a-z]{3,10}), but got ([a-z]{3,10})/.exec(message);
+    const detail = field != null ? `${field || '/'}${types ? `: expected ${types[1]}, got ${types[2]}` : ''}` : null;
+    return { code, detail, failedGeneration: typeof error.failed_generation === 'string' ? error.failed_generation : null };
   } catch {
-    return null;
+    return {};
   }
 }
 
-export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeoutMs = 20_000 } = {}) {
+/**
+ * A deliberately narrow, deterministic normalization, so a benign slip does not cost the whole
+ * answer. Only TOP-LEVEL, REQUIRED fields whose schema type is exactly "array" or "boolean" (never
+ * nullable) and whose value is exactly null are changed: null list -> [], null flag -> false.
+ * These mean the same thing to Georgio, whose own validation already reads them that way
+ * (validateIntent). Nothing else is touched: no nested field (so nothing inside "set", the search
+ * constraints), no missing field, no wrong type, no enum value, no extra property. The result must
+ * still pass the unchanged strict schema, or the answer is rejected as before.
+ * Returns { value, fields } (the JSON paths changed), or null when nothing may be repaired.
+ */
+export function repairToSchema(schema, value) {
+  if (schema?.type !== 'object' || !value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const fields = [];
+  const out = { ...value };
+  for (const name of schema.required ?? []) {
+    const type = schema.properties?.[name]?.type;
+    if (out[name] !== null) continue;
+    if (type === 'array') { out[name] = []; fields.push(`/${name}`); }
+    else if (type === 'boolean') { out[name] = false; fields.push(`/${name}`); }
+  }
+  return fields.length ? { value: out, fields } : null;
+}
+
+export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeoutMs = 20_000, logger = null } = {}) {
   const calls = [];
   let day = null;
   let dayCount = 0;
@@ -90,6 +122,16 @@ export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeo
     if (!validators.has(key)) validators.set(key, ajv.compile(schema));
     return validators.get(key);
   }
+
+  /** The repaired value if it now passes the strict schema, else null. Logs field paths only. */
+  function repaired(schemaName, schema, value, origin) {
+    const fix = repairToSchema(schema, value);
+    if (!fix || !fix.fields.length || !validatorFor(schemaName, schema)(fix.value)) return null;
+    logger?.info?.(`Georgio language model output repaired: provider=${provider ?? 'unknown'} model=${config.model} schema=${schemaName} origin=${origin} fields=${fix.fields.join(',')}`);
+    return fix.value;
+  }
+
+  const fail = (reason, status, code, detail = null) => Object.assign(new LanguageModelError(reason, null, status, code), { detail });
 
   return {
     available: Boolean(config.apiKey),
@@ -122,9 +164,18 @@ export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeo
         throw new LanguageModelError(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'network');
       }
       if (!response.ok) {
-        const code = await errorCode(response);
+        const { code = null, detail = null, failedGeneration = null } = await readError(response);
+        const category = categoryForStatus(response.status, code);
+        // Groq rejected the model's JSON (e.g. null for a list): its own attempt comes back in
+        // failed_generation; a benign slip is repaired and re-checked against the strict schema.
+        if (category === 'schema-mismatch' && failedGeneration) {
+          let attempt = null;
+          try { attempt = JSON.parse(failedGeneration); } catch { /* not repairable */ }
+          const value = attempt ? repaired(schemaName, schema, attempt, 'failed_generation') : null;
+          if (value) return value;
+        }
         const retryAfter = Number(response.headers?.get?.('retry-after'));
-        throw new LanguageModelError(categoryForStatus(response.status, code), response.status === 429 && Number.isFinite(retryAfter) ? retryAfter : null, response.status, code);
+        throw Object.assign(new LanguageModelError(category, response.status === 429 && Number.isFinite(retryAfter) ? retryAfter : null, response.status, code), { detail: detail && /^\/[A-Za-z0-9_/]*(: expected [a-z]+, got [a-z]+)?$/.test(detail) ? detail : null });
       }
       let choice;
       try {
@@ -142,8 +193,12 @@ export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeo
       } catch {
         throw new LanguageModelError('bad-response', null, response.status, 'content_not_json');
       }
-      if (!validatorFor(schemaName, schema)(parsed)) throw new LanguageModelError('schema-mismatch', null, response.status, 'output_schema_mismatch');
-      return parsed;
+      const validate = validatorFor(schemaName, schema);
+      if (validate(parsed)) return parsed;
+      const value = repaired(schemaName, schema, parsed, 'response');
+      if (value) return value;
+      const first = validate.errors?.[0];
+      throw fail('schema-mismatch', response.status, 'output_schema_mismatch', first ? `${first.instancePath || '/'}: ${first.keyword}` : null);
     },
   };
 }

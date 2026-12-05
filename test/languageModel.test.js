@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoryForStatus, createChatModel, readChatModelConfig } from '../src/adapters/llm/chatModel.js';
+import { categoryForStatus, createChatModel, readChatModelConfig, repairToSchema } from '../src/adapters/llm/chatModel.js';
 import { EXPLAIN_SCHEMA, EXPLAIN_SYSTEM, INTENT_SCHEMA, LanguageModelError, MODEL_TOKENS, UNDERSTAND_SYSTEM, languageModelLogLine, runConversationTurn } from '../src/core/georgio/conversation.js';
 import { callTool } from '../tools/dev-assistant/tools.js';
 import { runDevAssistant } from '../tools/dev-assistant/agent.js';
@@ -217,28 +217,67 @@ test('Development Assistant: the integrations task includes the language model a
 
 // ---------- regression: production HTTP 400 json_validate_failed (05/12/2026) ----------
 
-test('regression: Groq 400 json_validate_failed for clarificationOptions = null is diagnosed, logged safely and falls back', async () => {
-  // The exact production answer; failed_generation would hold the model output.
-  const production = reply(400, { error: {
-    message: "Generated JSON does not match the expected schema. Please adjust your prompt. See 'failed_generation' for more details. Error: jsonschema: '/clarificationOptions' does not validate with /properties/clarificationOptions/type: expected array, but got null",
-    type: 'invalid_request_error', code: 'json_validate_failed', failed_generation: JSON.stringify(validIntent({ clarificationOptions: null })),
-  } });
-  await assert.rejects(ask(modelWith(production)), (e) => e.reason === 'schema-mismatch' && e.status === 400 && e.code === 'json_validate_failed' && !e.message.includes('clarificationOptions'));
-  const logged = [];
-  const turn = await runConversationTurn(searchDeps(modelWith(production), logged), { message: 'Mozart — Le nozze di Figaro' });
-  assert.deepEqual([turn.understoodBy, turn.languageModel.status], ['rules', 'schema-mismatch']);
-  assert.equal(turn.results[0].title, 'Le nozze di Figaro, K.492', 'the search still works');
-  assert.deepEqual(logged, ['Georgio language model failed: stage=intent provider=api.groq.com model=openai/gpt-oss-20b category=schema-mismatch status=400 code=json_validate_failed fallback=built-in rules']);
-  assert.ok(!logged.join(' ').includes('failed_generation') && !logged.join(' ').includes('Figaro'), 'no model output or user text in the log');
+// The exact production error message (05/12/2026); failed_generation holds the model's own attempt.
+const VALIDATE_FAILED = "Generated JSON does not match the expected schema. Please adjust your prompt. See 'failed_generation' for more details. Error: jsonschema: '/clarificationOptions' does not validate with /properties/clarificationOptions/type: expected array, but got null";
+const validateFailed = (attempt) => reply(400, { error: { message: VALIDATE_FAILED, type: 'invalid_request_error', code: 'json_validate_failed', ...(attempt === undefined ? {} : { failed_generation: typeof attempt === 'string' ? attempt : JSON.stringify(attempt) }) } });
+
+test('regression: Groq 400 json_validate_failed for clarificationOptions = null is repaired, re-validated strictly and used', async () => {
+  const info = [];
+  const model = createChatModel(config, { fetchFn: async () => validateFailed(validIntent({ clarificationOptions: null, clear: null })), logger: { info: (m) => info.push(m) } });
+  const value = await ask(model);
+  assert.deepEqual(value, validIntent({ clarificationOptions: [], clear: [] }), 'exactly what Georgio would have read: null list = empty list');
+  assert.deepEqual(info, ['Georgio language model output repaired: provider=api.groq.com model=openai/gpt-oss-20b schema=georgio_intent origin=failed_generation fields=/clear,/clarificationOptions']);
+  assert.ok(!info.join(' ').includes('Figaro') && !info.join(' ').includes('Mozart'), 'field paths only, never the content');
+
+  // Through Georgio: the model is used (no fallback), with one request only.
+  let requests = 0;
+  const counted = modelWith(() => { requests += 1; return requests === 1 ? validateFailed(validIntent({ clarificationOptions: null })) : completion({ message: 'Result 1 is the opera.', highlights: [] }); });
+  const turn = await runConversationTurn(searchDeps(counted), { message: 'Find the vocal score of Mozart\'s Le nozze di Figaro.' });
+  assert.deepEqual([turn.understoodBy, turn.languageModel.status], ['language-model', 'used']);
+  assert.equal(requests, 2, 'intent + explanation: no retry was needed');
 });
 
-test('regression: the schema stays strict (null arrays are still rejected locally too)', async () => {
+test('regression: an unrepairable answer still fails as schema-mismatch, falls back, and the log names the field', async () => {
+  for (const attempt of [undefined, 'not json', validIntent({ action: 'dance', clarificationOptions: null }), { clarificationOptions: null }]) {
+    const logged = [];
+    await assert.rejects(ask(modelWith(validateFailed(attempt))), (e) => e.reason === 'schema-mismatch' && e.status === 400 && e.code === 'json_validate_failed' && e.detail === '/clarificationOptions: expected array, got null');
+    const turn = await runConversationTurn(searchDeps(modelWith(validateFailed(attempt)), logged), { message: 'Mozart — Le nozze di Figaro' });
+    assert.deepEqual([turn.understoodBy, turn.languageModel.status], ['rules', 'schema-mismatch']);
+    assert.equal(turn.results[0].title, 'Le nozze di Figaro, K.492', 'the rules still find the work');
+    assert.deepEqual(logged, ['Georgio language model failed: stage=intent provider=api.groq.com model=openai/gpt-oss-20b category=schema-mismatch status=400 code=json_validate_failed field="/clarificationOptions: expected array, got null" fallback=built-in rules']);
+    assert.ok(!logged.join(' ').includes('Figaro') && !logged.join(' ').includes('dance'), 'no model output or user text in the log');
+  }
+});
+
+test('regression: the schema stays strict; repair only applies Georgio\'s own substitutions', async () => {
   assert.deepEqual(INTENT_SCHEMA.properties.clarificationOptions, { type: 'array', items: { type: 'string' } }, 'not weakened to ["array","null"]');
   assert.ok(INTENT_SCHEMA.required.includes('clarificationOptions'));
-  await assert.rejects(ask(modelWith(completion(validIntent({ clarificationOptions: null })))), (e) => e.reason === 'schema-mismatch' && e.code === 'output_schema_mismatch');
-  await assert.rejects(ask(modelWith(completion(validIntent({ clear: null })))), { reason: 'schema-mismatch' });
-  await assert.rejects(ask(modelWith(completion({ message: 'x', highlights: null })), EXPLAIN_SCHEMA, 'georgio_explanation'), { reason: 'schema-mismatch' });
-  assert.deepEqual(await ask(modelWith(completion(validIntent({ clarificationOptions: [] })))), validIntent({ clarificationOptions: [] }));
+  // A 200 answer with null lists is repaired the same way.
+  assert.deepEqual(await ask(modelWith(completion(validIntent({ clarificationOptions: null, clarificationBlocking: null })))), validIntent({ clarificationOptions: [], clarificationBlocking: false }));
+  assert.deepEqual(await ask(modelWith(completion({ message: 'x', highlights: null })), EXPLAIN_SCHEMA, 'georgio_explanation'), { message: 'x', highlights: [] });
+  // Never repaired (rejected and logged, Georgio falls back): anything that could change meaning.
+  const unknownGenre = validIntent({ clarificationOptions: null, set: { ...nullSet(), genres: ['opera', 'not-a-genre'], composer: 'Mozart' } });
+  await assert.rejects(ask(modelWith(completion(unknownGenre))), { reason: 'schema-mismatch' }, 'search constraints are never edited');
+  await assert.rejects(ask(modelWith(completion(validIntent({ action: 'dance' })))), (e) => e.reason === 'schema-mismatch' && e.detail === '/action: enum');
+  await assert.rejects(ask(modelWith(completion(validIntent({ clarificationOptions: 'none' })))), { reason: 'schema-mismatch' }, 'wrong type');
+  const { clear, ...missingClear } = validIntent();
+  await assert.rejects(ask(modelWith(completion(missingClear))), { reason: 'schema-mismatch' }, 'a missing field is not invented');
+  await assert.rejects(ask(modelWith(completion({ ...validIntent(), extra: 1 }))), { reason: 'schema-mismatch' }, 'extra property');
+  await assert.rejects(ask(modelWith(completion({ highlights: [] })), EXPLAIN_SCHEMA, 'georgio_explanation'), { reason: 'schema-mismatch' });
+  assert.equal(clear.length, 0);
+});
+
+test('repairToSchema: only top-level required null lists/flags change; the search constraints never do', () => {
+  assert.equal(repairToSchema(INTENT_SCHEMA, validIntent()), null, 'nothing to repair');
+  assert.equal(repairToSchema(INTENT_SCHEMA, null), null);
+  assert.equal(repairToSchema(INTENT_SCHEMA, []), null);
+  const set = { ...nullSet(), composer: 'Mozart', workTitle: 'Le nozze di Figaro', genres: ['opera'], voices: null };
+  const fixed = repairToSchema(INTENT_SCHEMA, validIntent({ set, clear: null, clarificationOptions: null, clarificationBlocking: null, resultRef: null, reply: null }));
+  assert.deepEqual(fixed.fields, ['/clear', '/clarificationOptions', '/clarificationBlocking']);
+  assert.deepEqual(fixed.value.set, set, '"set" is returned exactly as the model wrote it');
+  assert.deepEqual([fixed.value.resultRef, fixed.value.reply], [null, null], 'nullable fields keep their null');
+  assert.equal(repairToSchema(INTENT_SCHEMA, validIntent({ set: { ...set, genres: null } })), null, 'nested nulls are allowed by the schema and untouched');
+  assert.deepEqual(repairToSchema(INTENT_SCHEMA, { action: null }), null, 'a null string/enum is never guessed');
 });
 
 test('regression: every required, non-nullable array field is spelled out as "ARRAY ... Never null" in its prompt', () => {

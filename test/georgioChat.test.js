@@ -326,3 +326,38 @@ test('POST /georgio/chat rejects other origins, invalid bodies, and too many req
   assert.equal(last.status, 429);
   assert.ok(Number(last.headers.get('retry-after')) > 0);
 });
+
+// ---------- regression: an exact work request returned "everything by Mozart" (05/12/2026) ----------
+
+test('regression: rules keep the work title when a composer is named ("Mozart\'s ...", "... by Mozart", "Schubert\'s ...")', async () => {
+  const cases = [
+    ["Find the vocal score of Mozart's Le nozze di Figaro.", { composer: 'Mozart', title: 'Le nozze di Figaro', versionKind: 'vocal-score' }, '"Le nozze di Figaro" vocal score by Mozart'],
+    ['Le nozze di Figaro by Mozart', { composer: 'Mozart', title: 'Le nozze di Figaro' }, '"Le nozze di Figaro" by Mozart'],
+    ["Schubert's Winterreise, please", { composer: 'Schubert', title: 'Winterreise' }, '"Winterreise" by Schubert'],
+    ["Find the score of Bach's St Matthew Passion", { composer: 'Bach', title: 'St Matthew Passion' }, '"St Matthew Passion" by Bach'],
+  ];
+  for (const [message, expected, q] of cases) {
+    const intent = interpretWithRules(message, sanitizeState({}));
+    assert.equal(intent.action, 'search', message);
+    for (const [k, v] of Object.entries(expected)) assert.equal(intent.set[k], v, `${message}: ${k}`);
+    assert.equal(planSearch(applyIntent(sanitizeState({}).constraints, intent).constraints).q, q);
+  }
+  // Unchanged: genre requests, follow-ups and the whole-message title.
+  assert.equal(interpretWithRules("I need Mozart's Requiem", sanitizeState({})).set.title, undefined);
+  assert.equal(interpretWithRules('The original score of the first one', sanitizeState({})).action, 'score_for_result');
+  assert.equal(interpretWithRules('Sposa son disprezzata', sanitizeState({})).set.title, 'Sposa son disprezzata');
+
+  // Through Georgio (rules path): the exact request finds the opera, not an assortment of Mozart works.
+  const queries = [];
+  const imslp = { code: 'imslp', name: 'IMSLP', search: async ({ q }) => {
+    queries.push(q);
+    return /nozze/i.test(q)
+      ? { items: [{ title: 'Le nozze di Figaro, K.492', composer: 'Mozart, Wolfgang Amadeus', pageUrl: 'https://imslp.org/wiki/Le_nozze_di_Figaro,_K.492_(Mozart,_Wolfgang_Amadeus)', files: [] }], hasMore: false }
+      : { items: [{ title: '5 Country Dances, K.609', composer: 'Mozart, Wolfgang Amadeus', pageUrl: 'https://imslp.org/wiki/5_Country_Dances,_K.609_(Mozart,_Wolfgang_Amadeus)', files: [] }], hasMore: false };
+  } };
+  const turn = await runConversationTurn({ listLocalWorks: async () => ({ data: [], page: { offset: 0, total: 0 } }), externalSources: [imslp], workDetails: {}, logger: { error() {} } },
+    { message: "Find the vocal score of Mozart's Le nozze di Figaro.", sources: ['imslp'] });
+  assert.ok(queries.every((q) => /nozze di Figaro/i.test(q) && /Mozart/.test(q)), JSON.stringify(queries));
+  assert.deepEqual(turn.results.map((r) => r.title), ['Le nozze di Figaro, K.492']);
+  assert.doesNotMatch(turn.reply, /Country Dances/);
+});

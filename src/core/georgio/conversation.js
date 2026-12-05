@@ -45,7 +45,10 @@ export function languageModelLogLine(model, stage, error, fallback) {
   const reason = error instanceof LanguageModelError ? error.reason : 'bad-response';
   const facts = [
     `stage=${stage}`, `provider=${model?.provider ?? 'unknown'}`, `model=${model?.name ?? 'unknown'}`,
-    `category=${reason}`, error?.status ? `status=${error.status}` : null, error?.code ? `code=${error.code}` : null, `fallback=${fallback}`,
+    `category=${reason}`, error?.status ? `status=${error.status}` : null, error?.code ? `code=${error.code}` : null,
+    // The JSON path and types that failed validation, e.g. "/clarificationOptions: expected array, got null".
+    typeof error?.detail === 'string' && /^\/[A-Za-z0-9_/]*(: [a-z ,]+)?$/.test(error.detail) ? `field="${error.detail}"` : null,
+    `fallback=${fallback}`,
   ].filter(Boolean);
   return `Georgio language model failed: ${facts.join(' ')}`;
 }
@@ -231,15 +234,31 @@ export function interpretWithRules(message, state) {
   else if (/\b(difficult|demanding|advanced|virtuoso|hard)\b/.test(lower)) set.difficulty = 'advanced';
   if (/\b(free|freely|public domain)\b/.test(lower)) set.freeScoresOnly = true;
   if (/\b(arrangement|arranged)\b/.test(lower)) set.versionKind = 'arrangement';
+  else if (q.versionKinds.includes('vocal-score')) set.versionKind = 'vocal-score';
 
-  const scoreRequest = /\b(original|full|complete) (score|version|edition)|\b(score|edition|sheet music|download) (of|for) (it|this|that|the (first|second|third))|\bfind (its|the) (score|original)/.test(lower);
+  // The words left once the composer, catalogue number and known vocabulary are taken out name
+  // the work: "Find the vocal score of Mozart's Le nozze di Figaro" -> "Le nozze di Figaro".
+  // (Until 05/12/2026 they were dropped whenever a composer was recognized, and Georgio
+  // searched for every work by Mozart.)
+  const notTitle = new Set([...CHAT_FILLER, ...CHARACTERS, ...LANGUAGES.map((l) => l.toLowerCase()), 'virtuoso',
+    // references to earlier results ("the score of the first one")
+    'first', '1st', 'second', '2nd', 'third', '3rd', 'last', 'previous', 'earlier', 'above', 'result', 'results', 'edition', 'editions', 'download', 'complete', 'full']);
+  const titleWords = new Set(q.keywords.filter((w) => !notTitle.has(w)));
+  const namesWork = [...titleWords].some((w) => w.length >= 3);
+  const workTitle = namesWork
+    ? cleanText(message.split(/\s+/).filter((token) => matchKey(token).split(' ').some((k) => titleWords.has(k))).join(' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, ''))
+    : null;
+
+  // "the score of the first one" refers to an earlier result; a request that names a new work does not.
+  const scoreRequest = !q.title && !namesWork && /\b(original|full|complete) (score|version|edition)|\b(score|edition|sheet music|download) (of|for) (it|this|that|the (first|second|third))|\bfind (its|the) (score|original)/.test(lower);
   const ordinal = /\b(first|1st|one)\b/.test(lower) ? 1 : /\b(second|2nd|two)\b/.test(lower) ? 2 : /\b(third|3rd|three)\b/.test(lower) ? 3 : null;
   if (scoreRequest) return { action: 'score_for_result', set, clear: [], resultRef: ordinal && ordinal <= state.lastResults.length ? ordinal : null, clarifyingQuestion: null, clarificationOptions: [], clarificationBlocking: false, reply: null };
 
-  // Remaining words become a title only when nothing else was recognized ("Sposa son disprezzata").
-  const rest = q.title ?? q.keywords.filter((w) => !CHAT_FILLER.has(w)).join(' ');
   const recognized = Object.keys(set).length > 0;
-  if (q.title || (rest && !recognized)) set.title = q.title ?? cleanText(message.replace(/[?!.]+$/, ''));
+  if (q.title) set.title = q.title;
+  else if (namesWork && recognized) set.title = workTitle;
+  // Nothing else recognized: the whole message is the title ("Sposa son disprezzata").
+  else if (namesWork) set.title = cleanText(message.replace(/[?!.]+$/, ''));
   return { action: 'search', set, clear: [], resultRef: null, clarifyingQuestion: null, clarificationOptions: [], clarificationBlocking: false, reply: null };
 }
 
@@ -281,6 +300,8 @@ export function planSearch(c) {
     subject = [c.catalogueNumber, ...c.genres.map((g) => label([...GENRES, ...FORMS], g))].filter(Boolean).join(' ')
       || (c.composer ? 'works' : [baseVoice && label(VOICES, baseVoice), ...c.periods.map((p) => label(PERIODS, p))].filter(Boolean).join(' '));
   }
+  // A requested edition type ("vocal score") is checked against the editions; it never excludes a result.
+  if (c.versionKind === 'vocal-score') subject = `${subject} vocal score`;
   const filters = Object.fromEntries(Object.entries({
     genre: c.title ? null : c.genres[0], voice: baseVoice, period: c.periods[0], key: c.key, language: c.language,
     instrument: c.instruments[0],
