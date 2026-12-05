@@ -304,3 +304,66 @@ test('output_parse errors and truncation: classified, the code kept; budgets cov
   await runConversationTurn(deps, { message: 'Mozart — Le nozze di Figaro' });
   assert.equal(JSON.parse(model.sent[0].init.body).max_completion_tokens, MODEL_TOKENS.intent);
 });
+
+// ---------- regression: production 400 json_validate_failed, "set" missing keys (05/12/2026, after PR #11) ----------
+
+const SET_MISSING = "Generated JSON does not match the expected schema. Please adjust your prompt. See 'failed_generation' for more details. Error: jsonschema: '/set' does not validate with /properties/set/required: missing properties: 'workTitle', 'catalogueNumber', 'genres', 'voices', 'periods', 'instruments', 'character', 'language', 'key', 'difficulty'";
+// What the model wrote: only the 4 keys it "changed" (the 10 named in the error are missing).
+const partialSet = { title: 'Le nozze di Figaro', composer: 'Mozart', versionKind: 'vocal-score', freeScoresOnly: null };
+const partialIntent = () => ({ ...validIntent(), set: { ...partialSet } });
+const setMissing = (attempt) => reply(400, { error: { message: SET_MISSING, type: 'invalid_request_error', code: 'json_validate_failed', ...(attempt ? { failed_generation: JSON.stringify(attempt) } : {}) } });
+
+test('regression: a "set" with left-out keys is completed with null (= unchanged) and used; the constraints are identical', async () => {
+  const { applyIntent, sanitizeState } = await import('../src/core/georgio/conversation.js');
+  const info = [];
+  const model = createChatModel(config, { fetchFn: async () => setMissing(partialIntent()), logger: { info: (m) => info.push(m) } });
+  const value = await ask(model);
+  assert.deepEqual(value.set, { ...nullSet(), ...partialSet }, 'the 4 written values unchanged, the 10 missing keys null');
+  assert.match(info[0], /^Georgio language model output repaired: .* schema=georgio_intent origin=failed_generation fields=\/set\/workTitle,\/set\/catalogueNumber,\/set\/genres,/);
+  assert.ok(!/Figaro|Mozart|vocal-score/.test(info.join(' ')), 'paths only, never values');
+
+  // Proof that it cannot change the search: applyIntent reads "missing" and null identically.
+  const before = sanitizeState({ constraints: { composer: 'Purcell', genres: ['opera'], periods: ['baroque'] } }).constraints;
+  for (const previous of [sanitizeState({}).constraints, before]) {
+    assert.deepEqual(applyIntent(previous, value), applyIntent(previous, partialIntent()));
+  }
+
+  // Through Georgio: the model is used, its title and composer reach the search.
+  let n = 0;
+  const counted = modelWith(() => (n++ === 0 ? setMissing(partialIntent()) : completion({ message: 'Result 1 is the opera.', highlights: [] })));
+  const turn = await runConversationTurn(searchDeps(counted), { message: "Find the vocal score of Mozart's Le nozze di Figaro." });
+  assert.deepEqual([turn.understoodBy, turn.languageModel.status], ['language-model', 'used']);
+  assert.deepEqual([turn.constraints.title, turn.constraints.composer, turn.constraints.versionKind], ['Le nozze di Figaro', 'Mozart', 'vocal-score']);
+  assert.equal(n, 2, 'no retry request');
+});
+
+test('regression: without a repairable attempt it falls back, and the log says how many properties were missing (no names)', async () => {
+  const logged = [];
+  const turn = await runConversationTurn(searchDeps(modelWith(setMissing(null)), logged), { message: 'Mozart — Le nozze di Figaro' });
+  assert.deepEqual([turn.understoodBy, turn.languageModel.status], ['rules', 'schema-mismatch']);
+  assert.deepEqual(logged, ['Georgio language model failed: stage=intent provider=api.groq.com model=openai/gpt-oss-20b category=schema-mismatch status=400 code=json_validate_failed field="/set: missing 10 required properties" fallback=built-in rules']);
+});
+
+test('repairToSchema: missing keys are only ever filled with null where null is allowed; written values are never changed', () => {
+  // Values the model wrote inside "set" are copied as they are, even invalid ones (the strict schema then rejects them).
+  const odd = repairToSchema(INTENT_SCHEMA, { ...validIntent(), set: { genres: ['not-a-genre'] } });
+  assert.deepEqual(odd.value.set.genres, ['not-a-genre']);
+  assert.equal(Object.keys(odd.value.set).length, 14);
+  // A missing key whose schema does not allow null is not invented; neither is a missing top-level field.
+  const schema = { type: 'object', additionalProperties: false, required: ['inner', 'list'], properties: {
+    list: { type: 'array', items: { type: 'string' } },
+    inner: { type: 'object', additionalProperties: false, required: ['need', 'maybe'], properties: { need: { type: 'string' }, maybe: { type: ['string', 'null'] } } },
+  } };
+  const fixed = repairToSchema(schema, { inner: {} });
+  assert.deepEqual(fixed.value, { inner: { maybe: null } }, '"need" (not nullable) and "list" (missing at top level) stay missing');
+  assert.deepEqual(fixed.fields, ['/inner/maybe']);
+  assert.equal(repairToSchema(INTENT_SCHEMA, { ...validIntent(), set: null }), null, 'a null "set" is not guessed');
+});
+
+test('the intent prompt lists exactly the schema\'s "set" keys and asks for all of them', () => {
+  const keys = Object.keys(INTENT_SCHEMA.properties.set.properties);
+  assert.deepEqual(INTENT_SCHEMA.properties.set.required, keys);
+  const line = UNDERSTAND_SYSTEM.split('\n').find((l) => l.startsWith('- set:'));
+  assert.ok(line.includes(`ALL ${keys.length} keys: ${keys.join(', ')}`));
+  assert.match(UNDERSTAND_SYSTEM, /Never leave a key out[\s\S]*put null for every other key/);
+});

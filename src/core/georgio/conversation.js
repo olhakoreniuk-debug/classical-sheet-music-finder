@@ -47,7 +47,7 @@ export function languageModelLogLine(model, stage, error, fallback) {
     `stage=${stage}`, `provider=${model?.provider ?? 'unknown'}`, `model=${model?.name ?? 'unknown'}`,
     `category=${reason}`, error?.status ? `status=${error.status}` : null, error?.code ? `code=${error.code}` : null,
     // The JSON path and types that failed validation, e.g. "/clarificationOptions: expected array, got null".
-    typeof error?.detail === 'string' && /^\/[A-Za-z0-9_/]*(: [a-z ,]+)?$/.test(error.detail) ? `field="${error.detail}"` : null,
+    typeof error?.detail === 'string' && /^\/[A-Za-z0-9_/]*(: [a-z0-9 ,]+)?$/.test(error.detail) ? `field="${error.detail}"` : null,
     `fallback=${fallback}`,
   ].filter(Boolean);
   return `Georgio language model failed: ${facts.join(' ')}`;
@@ -155,8 +155,10 @@ Turn the user's latest message into search constraints. You never answer with wo
 Return JSON only, matching the schema:
 - action: "search" (find music), "score_for_result" (the user wants the score/edition of an earlier result),
   "clarify" (only if nothing useful can be searched), "answer" (greetings or questions that need no search).
-- set: ONLY the constraints this message adds or changes; null means unchanged. For list fields return the
-  complete new list (previous items plus new ones), or null if unchanged. Earlier constraints stay in force.
+- set: an object that ALWAYS contains ALL ${Object.keys(SET_PROPERTIES).length} keys: ${Object.keys(SET_PROPERTIES).join(', ')}. Never leave a key out.
+  Give a value only for the constraints this message adds or changes; put null for every other key (null means
+  unchanged). For list fields return the complete new list (previous items plus new ones), or null if unchanged.
+  Earlier constraints stay in force.
   genres/voices/periods/instruments/character must use the allowed ids. "lyric soprano" -> voices ["soprano","lyric-soprano"].
   language: an English language name ("Italian"). difficulty: easy | moderate | advanced. versionKind: original |
   arrangement | transcription | vocal-score | reduction. title = a work, aria, movement or song title;

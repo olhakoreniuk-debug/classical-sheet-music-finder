@@ -67,7 +67,11 @@ async function readError(response) {
     const message = typeof error.message === 'string' ? error.message : '';
     const field = /jsonschema: '(\/[A-Za-z0-9_/]{0,120})'/.exec(message)?.[1];
     const types = /expected ([a-z]{3,10}), but got ([a-z]{3,10})/.exec(message);
-    const detail = field != null ? `${field || '/'}${types ? `: expected ${types[1]}, got ${types[2]}` : ''}` : null;
+    // "missing properties: 'workTitle', 'genres', ..." -> only how many (names stay out of logs).
+    const missing = /missing properties: ((?:'[A-Za-z0-9_]{1,40}'(?:, )?){1,50})/.exec(message);
+    const count = missing ? missing[1].split(',').length : 0;
+    const what = types ? `: expected ${types[1]}, got ${types[2]}` : count ? `: missing ${count} required ${count === 1 ? 'property' : 'properties'}` : '';
+    const detail = field != null ? `${field || '/'}${what}` : null;
     return { code, detail, failedGeneration: typeof error.failed_generation === 'string' ? error.failed_generation : null };
   } catch {
     return {};
@@ -76,12 +80,17 @@ async function readError(response) {
 
 /**
  * A deliberately narrow, deterministic normalization, so a benign slip does not cost the whole
- * answer. Only TOP-LEVEL, REQUIRED fields whose schema type is exactly "array" or "boolean" (never
- * nullable) and whose value is exactly null are changed: null list -> [], null flag -> false.
- * These mean the same thing to Georgio, whose own validation already reads them that way
- * (validateIntent). Nothing else is touched: no nested field (so nothing inside "set", the search
- * constraints), no missing field, no wrong type, no enum value, no extra property. The result must
- * still pass the unchanged strict schema, or the answer is rejected as before.
+ * answer. Exactly two rules, both meaning-preserving for Georgio:
+ *  1. A TOP-LEVEL, REQUIRED field whose schema type is exactly "array" or "boolean" (not nullable)
+ *     and whose value is exactly null: null list -> [], null flag -> false (validateIntent already
+ *     reads them that way).
+ *  2. Inside a TOP-LEVEL, REQUIRED object (Georgio's "set"), a key that is MISSING and whose schema
+ *     allows null: added as null. applyIntent treats a missing key and null identically ("unchanged"),
+ *     so the search constraints cannot change (seen in production 05/12/2026: the model left out the
+ *     keys it did not change).
+ * Never: a value the model wrote is changed (inside "set" values are copied as they are), a missing
+ * top-level field, a non-nullable missing key, a wrong type, an enum value or an extra property.
+ * The result must still pass the unchanged strict schema, or the answer is rejected as before.
  * Returns { value, fields } (the JSON paths changed), or null when nothing may be repaired.
  */
 export function repairToSchema(schema, value) {
@@ -89,10 +98,20 @@ export function repairToSchema(schema, value) {
   const fields = [];
   const out = { ...value };
   for (const name of schema.required ?? []) {
-    const type = schema.properties?.[name]?.type;
-    if (out[name] !== null) continue;
-    if (type === 'array') { out[name] = []; fields.push(`/${name}`); }
-    else if (type === 'boolean') { out[name] = false; fields.push(`/${name}`); }
+    const property = schema.properties?.[name];
+    const type = property?.type;
+    if (out[name] === null && type === 'array') { out[name] = []; fields.push(`/${name}`); }
+    else if (out[name] === null && type === 'boolean') { out[name] = false; fields.push(`/${name}`); }
+    else if (type === 'object' && out[name] && typeof out[name] === 'object' && !Array.isArray(out[name])) {
+      const inner = { ...out[name] };
+      for (const key of property.required ?? []) {
+        if (Object.hasOwn(inner, key)) continue;
+        if (![].concat(property.properties?.[key]?.type ?? []).includes('null')) continue;
+        inner[key] = null;
+        fields.push(`/${name}/${key}`);
+      }
+      out[name] = inner;
+    }
   }
   return fields.length ? { value: out, fields } : null;
 }
@@ -175,7 +194,7 @@ export function createChatModel(config, { fetchFn = fetch, now = Date.now, timeo
           if (value) return value;
         }
         const retryAfter = Number(response.headers?.get?.('retry-after'));
-        throw Object.assign(new LanguageModelError(category, response.status === 429 && Number.isFinite(retryAfter) ? retryAfter : null, response.status, code), { detail: detail && /^\/[A-Za-z0-9_/]*(: expected [a-z]+, got [a-z]+)?$/.test(detail) ? detail : null });
+        throw Object.assign(new LanguageModelError(category, response.status === 429 && Number.isFinite(retryAfter) ? retryAfter : null, response.status, code), { detail: detail && /^\/[A-Za-z0-9_/]*(: expected [a-z]+, got [a-z]+|: missing \d+ required propert(y|ies))?$/.test(detail) ? detail : null });
       }
       let choice;
       try {
