@@ -31,7 +31,7 @@ test('output contracts: real operation results validate; an error payload has it
   assert.ok(scoreAccessOutput.safeParse(await o.getScoreAccess({ ref: search.rows[0].ref })).success);
   assert.ok(scoreDetailsOutput.safeParse(await o.getScoreDetails({ ref: search.rows[1].ref })).success);
   assert.ok(scoreDetailsOutput.safeParse(await o.getScoreDetails({ ref: 'imslp:99' })).success);
-  assert.ok(listSourcesOutput.safeParse(o.listSources()).success);
+  assert.ok(listSourcesOutput.safeParse(await o.listSources()).success, JSON.stringify(listSourcesOutput.safeParse(await o.listSources()).error?.issues));
   assert.ok(checkSourceHealthOutput.safeParse(await o.checkSourceHealth({ sources: ['imslp'] })).success);
   assert.ok(toolErrorOutput.safeParse(errorResult(new ScoreOperationError('RATE_LIMITED', 'x', true)).structuredContent).success);
 });
@@ -82,7 +82,7 @@ test('local catalogue without a database is "not-configured", never an error', a
   const o = ops([source('imslp', [])]);
   const search = await o.searchScores({ query: 'x' });
   assert.equal(search.sources.find((s) => s.source === 'local').status, 'not-configured');
-  assert.equal(o.listSources().rows.find((r) => r.code === 'local').configured, false);
+  assert.equal((await o.listSources()).rows.find((r) => r.code === 'local').configured, false);
   assert.equal((await o.getScoreAccess({ ref: 'local:work:1' })).status, 'not_available');
 });
 

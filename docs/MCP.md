@@ -80,7 +80,7 @@ All five are read-only (`readOnlyHint: true`, `destructiveHint: false`).
 | `search_scores` | `query` (1-200 chars, required), `sources` (subset of `local`, `imslp`, `openscore-lieder`, `europeana`, `internet-archive`), `limit` (1-20, default 10), `page` (1-50) | The existing federated search. Rows are de-duplicated across sources (`alsoAt`), filtered for relevance, and each carries a `ref`, provenance and an access status. Zero results is a normal answer. |
 | `get_score_details` | `ref` | Work details from the IMSLP or OpenScore Lieder work page of one of **our own** results (also for a local work imported from IMSLP, or a result merged with one): titles, composer, catalogue number, instrumentation, parts, score editions (before recordings) with contributors and files, related works, and the list of fields the source does not state. Other sources: `unsupported`. Unknown ref: `not_available`. |
 | `get_score_access` | `ref` | `pdf`, `digital-score`, `source-page` or `record`, with the verified URL, formats, PDF origin, rights, attribution, restrictions and the basis of the classification. No network request. |
-| `list_sources` | none | The five catalogues: kind (local or external), website, capabilities, whether configured here (never the key), limitations. No network request. |
+| `list_sources` | none | The five catalogues: kind (local or external), website, capabilities, limitations, and whether each is usable here: `configured` plus `status` (`available`, `not-configured`, `refused`, `unreachable`) and `statusReason` (never a key or password). The local catalogue is `available` only after its database role passed the read-only check; if the check has not run yet, this call runs it (one read-only query). No other request. |
 | `check_source_health` | `sources` (optional) | One light probe search per source, two at a time, with the core's per-source deadline; at most once a minute (the previous answer is returned with `cached: true`). `healthy`, `not-configured`, `rate-limited`, `timeout`, `unavailable` or `unexpected-response`. Never runs at startup. |
 
 `compare_editions` is **not** implemented (Phase 2): only IMSLP and OpenScore Lieder state edition
@@ -295,6 +295,11 @@ real entry point without calling any source.
   3. **Every statement in a READ ONLY transaction.** A `BEGIN` without `READ ONLY` is refused, and
      PostgreSQL itself rejects any write ("cannot execute … in a read-only transaction"). Checked
      against the local PostgreSQL 17: even its superuser could not create a table through it.
+- Truthful status: an `MCP_DATABASE_URL` alone never makes the local catalogue "configured".
+  `list_sources`, `scores://sources` and `check_source_health` report it from the verification:
+  `available` (verified read-only), `refused` (the role failed the check, with the reason),
+  `unreachable` (checked again on the next request) or `not-configured` (no acceptable credentials).
+  Searches return no local rows unless the role is verified.
 - Without a verified read-only role, the server still works with the four external sources.
 - No arbitrary URL fetching: details and access are resolved only for the server's own results.
 - Every argument is validated (length, enums, ranges, ref format; unknown fields rejected).

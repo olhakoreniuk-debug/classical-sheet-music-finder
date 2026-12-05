@@ -48,7 +48,7 @@ function accessText(r) {
   ].filter(Boolean).join('\n');
 }
 
-const sourcesText = (r) => [r.headline, ...r.rows.map((s) => `- ${s.code} (${s.name}, ${s.kind}${s.configured ? '' : ', not configured here'}): ${s.description}`)].join('\n');
+const sourcesText = (r) => [r.headline, ...r.rows.map((s) => `- ${s.code} (${s.name}, ${s.kind}${s.configured ? '' : `, ${s.status}`}): ${s.description}${s.statusReason && !s.configured ? ` [${s.statusReason}]` : ''}`)].join('\n');
 const healthText = (r) => [r.headline + (r.cached ? ' (from a check made within the last minute)' : ''), ...r.rows.map((h) => `- ${h.source}: ${h.health}${h.note ? ` (${h.note})` : ''}`)].join('\n');
 
 const TEXT = { search_scores: searchText, get_score_details: detailsText, get_score_access: accessText, list_sources: sourcesText, check_source_health: healthText };

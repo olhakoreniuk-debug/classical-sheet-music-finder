@@ -136,7 +136,8 @@ function catalogue(row, { failFirst = false } = {}) {
 
 test('a SELECT-only role is verified once, before the first query, never at startup', async () => {
   const { made, queries } = catalogue(READ_ONLY_ROW);
-  assert.equal(made.configured, true);
+  assert.equal(made.hasCredentials, true);
+  assert.equal(made.state().status, 'pending-verification', 'credentials present is not "available"');
   assert.deepEqual(queries, [], 'nothing runs when the server starts');
   await made.listLocalWorks({});
   await made.getLocalWork(1);
@@ -214,3 +215,64 @@ test('protocol: an MCP_DATABASE_URL reusing the owner role is refused before any
     for (const secret of ['ownerSecret123', 'anotherSecret456']) assert.ok(!JSON.stringify(sources).includes(secret) && !stderr.join('').includes(secret), secret);
   } finally { await client.close(); }
 });
+
+// ---------- 7. truthful status: never "configured" merely because MCP_DATABASE_URL is set ----------
+
+test('state: credentials present is "pending-verification"; then available, refused or unreachable', async () => {
+  const fine = catalogue(READ_ONLY_ROW).made;
+  assert.equal(fine.state().status, 'pending-verification');
+  assert.deepEqual(await fine.verify(), { status: 'available', reason: null });
+  const bad = catalogue({ ...READ_ONLY_ROW, can_write_tables: true }).made;
+  const refused = await bad.verify();
+  assert.equal(refused.status, 'refused');
+  assert.match(refused.reason, /failed the read-only check \(it has INSERT, UPDATE, DELETE or TRUNCATE on a table\)/);
+  assert.ok(!refused.reason.includes('pw-0123456789'));
+  const flaky = catalogue(READ_ONLY_ROW, { failFirst: true }).made;
+  assert.equal((await flaky.verify()).status, 'unreachable');
+  assert.equal((await flaky.verify()).status, 'available', 'retried, then verified');
+  assert.equal(readMcpDatabaseConfig({}).config, null);
+});
+
+test('list_sources and check_source_health report the local catalogue from the verification, not from the URL', async () => {
+  const imslp = { code: 'imslp', name: 'IMSLP', search: async () => ({ items: [{ title: 'Erlkönig, D.328', composer: 'Schubert', pageUrl: 'https://imslp.org/wiki/E', files: [] }], hasMore: false }) };
+  for (const [row, status, configured, health] of [
+    [READ_ONLY_ROW, 'available', true, 'healthy'],
+    [{ ...READ_ONLY_ROW, owns_objects: true }, 'refused', false, 'not-configured'],
+  ]) {
+    const { made } = catalogue(row);
+    const ops = createScoreOperations({ externalSources: [imslp], listLocalWorks: made.listLocalWorks, getLocalWork: made.getLocalWork, localStatus: made, logger: { error() {} } });
+    const local = (await ops.listSources()).rows.find((r) => r.code === 'local');
+    assert.deepEqual([local.status, local.configured], [status, configured], status);
+    const probe = (await ops.checkSourceHealth({ sources: ['local'] })).rows[0];
+    assert.equal(probe.health, health);
+    if (status === 'refused') {
+      assert.match(local.statusReason, /owns database objects/);
+      assert.match(probe.note, /failed the read-only check/);
+    }
+  }
+});
+
+for (const [mode, status, health] of [['readonly', 'available', 'healthy'], ['refused', 'refused', 'not-configured'], ['unreachable', 'unreachable', 'unavailable']]) {
+  test(`protocol: local role "${mode}" is reported as ${status} by list_sources, scores://sources and check_source_health`, async () => {
+    const transport = new StdioClientTransport({ command: process.execPath, args: ['test/fixtures/mcp-test-server.mjs'], cwd: ROOT, env: { ...process.env, MCP_TEST_LOCAL_ROLE: mode }, stderr: 'pipe' });
+    const stderr = [];
+    transport.stderr?.on('data', (d) => stderr.push(String(d)));
+    const client = new Client({ name: 'db-status-test', version: '1.0.0' });
+    await client.connect(transport);
+    try {
+      const sources = await client.callTool({ name: 'list_sources', arguments: {} });
+      const local = sources.structuredContent.rows.find((r) => r.code === 'local');
+      assert.deepEqual([local.status, local.configured], [status, status === 'available']);
+      if (status !== 'available') assert.ok(sources.content[0].text.includes(`local (This catalogue, local, ${status})`), sources.content[0].text);
+      const resource = JSON.parse((await client.readResource({ uri: 'scores://sources' })).contents[0].text);
+      assert.equal(resource.rows.find((r) => r.code === 'local').status, status);
+      const search = await client.callTool({ name: 'search_scores', arguments: { query: 'figaro', sources: ['local'] } });
+      assert.equal(search.structuredContent.rows.length, status === 'available' ? 1 : 0, 'no local rows unless verified');
+      const probe = (await client.callTool({ name: 'check_source_health', arguments: { sources: ['local'] } })).structuredContent.rows[0];
+      assert.equal(probe.health, health);
+      assert.ok(!JSON.stringify([sources, resource, probe]).includes('test-only-password') && !stderr.join('').includes('test-only-password'), 'no password anywhere');
+    } finally {
+      await client.close();
+    }
+  });
+}

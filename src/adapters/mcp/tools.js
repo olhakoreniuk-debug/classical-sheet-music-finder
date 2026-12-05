@@ -39,7 +39,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'list_sources',
     title: 'List score sources',
-    description: 'The supported catalogues: code, description, website, capabilities, whether each is configured on this server, and known limitations. Makes no network request.',
+    description: 'The supported catalogues: code, description, website, capabilities, known limitations, and whether each is usable here (status: available, not-configured, refused or unreachable, with the reason). The local catalogue counts as available only after its dedicated database role passed the read-only check; if that has not happened yet, this call runs it (one read-only query). No other request is made.',
     inputSchema: listSourcesInput,
     outputSchema: listSourcesOutput,
     run: (ops) => ops.listSources(),

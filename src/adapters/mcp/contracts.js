@@ -147,7 +147,11 @@ export const listSourcesOutput = z.object({
   ...envelope('list_sources'),
   rows: z.array(z.object({
     code: sourceCode, name: z.string(), kind: z.enum(['local', 'external']), website: url.nullable(), description: z.string(),
-    capabilities: z.array(z.string()), configuration: z.string(), configured: z.boolean(), limitations: z.array(z.string()),
+    capabilities: z.array(z.string()), configuration: z.string(), limitations: z.array(z.string()),
+    configured: z.boolean().describe('true only when the source is usable here; for "local", only after its database role was verified read-only.'),
+    status: z.enum(['available', 'not-configured', 'pending-verification', 'refused', 'unreachable'])
+      .describe('available; not-configured (no credentials); refused (the local database role failed the read-only check); unreachable (the local database could not be reached; checked again next time).'),
+    statusReason: z.string().nullable(),
   })),
   accessStatuses: z.array(z.object({ status: z.enum(ACCESS_STATUSES), description: z.string() })),
 });

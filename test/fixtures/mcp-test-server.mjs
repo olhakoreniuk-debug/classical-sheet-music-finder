@@ -9,6 +9,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { createMcpServer } from '../../src/adapters/mcp/server.js';
 import { createScoreOperations } from '../../src/core/scores/scoreOperations.js';
 import { SourceBusyError } from '../../src/core/search/searchCatalogues.js';
+import { createReadOnlyCatalogue } from '../../src/adapters/postgres/readOnlyAccess.js';
 
 const log = (m) => process.stderr.write(`[test-server] ${m}\n`);
 const IMSLP_PAGE = 'https://imslp.org/wiki/Le_nozze_di_Figaro,_K.492_(Mozart,_Wolfgang_Amadeus)';
@@ -63,11 +64,35 @@ const workRecord = {
   relatedWorks: [], pageUrl: IMSLP_PAGE, evidence: [],
 };
 
+const listLocalWorks = async ({ q }) => ({ data: /figaro/i.test(q) ? [{ id: 7, title: 'Le nozze di Figaro, K.492', composer: { name: 'Mozart, Wolfgang Amadeus' }, catalogueNumber: 'K.492', pageUrl: IMSLP_PAGE }] : [], page: { offset: 0, total: /figaro/i.test(q) ? 1 : 0 } });
+const getLocalWork = async (id) => (id === 7 ? { id: 7, title: 'Le nozze di Figaro, K.492', composer: { name: 'Mozart, Wolfgang Amadeus' }, catalogueNumber: 'K.492', pageUrl: IMSLP_PAGE } : Promise.reject(Object.assign(new Error(`There is no work with id ${id}.`), { name: 'WorkNotFoundError' })));
+
+// MCP_TEST_LOCAL_ROLE=readonly|refused|unreachable: the local catalogue goes through the REAL
+// read-only access layer (createReadOnlyCatalogue) with a fake database whose role is a
+// verified SELECT-only role, a role that can write, or unreachable.
+let local = { listLocalWorks, getLocalWork };
+if (process.env.MCP_TEST_LOCAL_ROLE) {
+  const mode = process.env.MCP_TEST_LOCAL_ROLE;
+  const row = { rolname: 'mcp_readonly', rolsuper: false, rolcreaterole: false, rolcreatedb: false, rolbypassrls: false, can_create_in_database: false, can_create_in_public: false, owns_objects: false, can_write_tables: mode === 'refused', can_use_sequences: false, unreadable_tables: null };
+  const catalogue = createReadOnlyCatalogue({
+    env: { MCP_DATABASE_URL: 'postgresql://mcp_readonly:test-only-password@localhost:5432/catalogue' },
+    logger: { error: log },
+    poolFactory: () => ({
+      connect: async () => {
+        if (mode === 'unreachable') throw new Error('connect ECONNREFUSED 127.0.0.1:5432');
+        return { query: async (text) => ({ rows: text.includes('pg_roles') ? [row] : [] }), release() {} };
+      },
+      end: async () => {},
+    }),
+    makePorts: () => ({ listLocalWorks, getLocalWork }),
+  });
+  local = { listLocalWorks: catalogue.listLocalWorks, getLocalWork: catalogue.getLocalWork, localStatus: catalogue };
+}
+
 const operations = createScoreOperations({
   externalSources: [imslp, lieder, europeana, internetArchive],
   workDetails: { imslp: { getWork: async ({ pageUrl }) => (pageUrl === IMSLP_PAGE ? workRecord : null) } },
-  listLocalWorks: async ({ q }) => ({ data: /figaro/i.test(q) ? [{ id: 7, title: 'Le nozze di Figaro, K.492', composer: { name: 'Mozart, Wolfgang Amadeus' }, catalogueNumber: 'K.492', pageUrl: IMSLP_PAGE }] : [], page: { offset: 0, total: /figaro/i.test(q) ? 1 : 0 } }),
-  getLocalWork: async (id) => (id === 7 ? { id: 7, title: 'Le nozze di Figaro, K.492', composer: { name: 'Mozart, Wolfgang Amadeus' }, catalogueNumber: 'K.492', pageUrl: IMSLP_PAGE } : Promise.reject(Object.assign(new Error(`There is no work with id ${id}.`), { name: 'WorkNotFoundError' }))),
+  ...local,
   configured: { europeana: false },
   logger: { error: log },
   timeoutMs: 150,

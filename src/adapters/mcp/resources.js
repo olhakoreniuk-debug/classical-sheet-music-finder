@@ -56,7 +56,7 @@ export function registerResources(server, operations) {
     title: 'Score sources',
     description: 'The supported catalogues, their identifiers, capabilities, configuration and limitations (JSON).',
     mimeType: 'application/json',
-  }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(operations.listSources(), null, 2) }] }));
+  }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(await operations.listSources(), null, 2) }] }));
 
   server.registerResource('help', 'scores://help', {
     title: 'How to use the score tools',

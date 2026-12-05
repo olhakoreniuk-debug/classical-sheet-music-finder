@@ -125,30 +125,55 @@ export function readOnlyPool(pool) {
 /**
  * Local catalogue for the MCP: the dedicated, verified, read-only connection, or null.
  * The role is verified lazily, once, before the first catalogue query (no work at startup).
+ * `state()` reports the local catalogue truthfully, never "available" merely because
+ * MCP_DATABASE_URL is set:
+ *   not-configured        no acceptable MCP_DATABASE_URL (missing, invalid, or the application's credentials)
+ *   pending-verification  configured, not checked yet (it is checked on first use, or by verify())
+ *   available             the role was verified read-only
+ *   refused               the role can write or cannot read the catalogue: the local catalogue stays off
+ *   unreachable           the last check could not reach the database (retried on the next request)
+ * `verify()` runs the one-time check if it has not succeeded yet and returns the state.
  * @param {{ env: object, logger: { error: Function }, poolFactory?: Function, makePorts: (db: object) => { listLocalWorks: Function, getLocalWork: Function } }} options
- * @returns {{ configured: boolean, reason: string | null, role: string | null, listLocalWorks?: Function, getLocalWork?: Function, end: () => Promise<void> }}
  */
 export function createReadOnlyCatalogue({ env, logger, poolFactory = (config) => createPool(config, { max: 2 }), makePorts }) {
   const { config, role, reason } = readMcpDatabaseConfig(env);
-  if (!config) return { configured: false, reason, role, end: async () => {} };
+  if (!config) {
+    const state = { status: 'not-configured', reason };
+    return { hasCredentials: false, reason, role, state: () => state, verify: async () => state, end: async () => {} };
+  }
   const pool = poolFactory(config);
   const db = readOnlyPool(pool);
   const ports = makePorts(db);
   let verdict = null;
+  let state = { status: 'pending-verification', reason: 'The dedicated read-only role is verified on the first local request.' };
   const notConfigured = (message) => Object.assign(new Error(message), { name: 'SourceNotConfiguredError' });
-  async function verified() {
+
+  async function check() {
     verdict ??= db.query(PRIVILEGE_CHECK_SQL, [CATALOGUE_TABLES]).then(
       ({ rows }) => assessPrivileges(rows[0]),
       (error) => { verdict = null; throw error; }, // a connection failure is retried on the next call
     );
-    const result = await verdict;
-    if (!result.readOnly) {
-      logger.error(`MCP database role "${role}" refused: it ${result.problems.join('; ')}. The local catalogue stays disabled; see docs/MCP.md (read-only database role).`);
-      throw notConfigured('The MCP database role is not read-only.');
+    try {
+      const result = await verdict;
+      if (!result.readOnly && state.status !== 'refused') {
+        logger.error(`MCP database role "${role}" refused: it ${result.problems.join('; ')}. The local catalogue stays disabled; see docs/MCP.md (read-only database role).`);
+      }
+      state = result.readOnly
+        ? { status: 'available', reason: null }
+        : { status: 'refused', reason: `The MCP database role "${role}" failed the read-only check (it ${result.problems.join('; ')}).` };
+    } catch (error) {
+      state = { status: 'unreachable', reason: 'The MCP database could not be reached; it is checked again on the next request.' };
+      throw error;
     }
+    return state;
+  }
+  async function verified() {
+    if ((await check()).status !== 'available') throw notConfigured('The MCP database role is not read-only.');
   }
   return {
-    configured: true, reason: null, role,
+    hasCredentials: true, reason: null, role,
+    state: () => state,
+    verify: async () => { try { return await check(); } catch { return state; } },
     listLocalWorks: async (criteria) => { await verified(); return ports.listLocalWorks(criteria); },
     getLocalWork: async (id) => { await verified(); return ports.getLocalWork(id); },
     end: () => pool.end(),

@@ -46,8 +46,11 @@ const catalogue = createReadOnlyCatalogue({
     return { listLocalWorks: (criteria) => listWorks(ports, criteria), getLocalWork: (id) => getWork(ports, id) };
   },
 });
-if (!catalogue.configured) log(`Local catalogue not configured: ${catalogue.reason}`);
-const local = catalogue.configured ? { listLocalWorks: catalogue.listLocalWorks, getLocalWork: catalogue.getLocalWork } : {};
+if (!catalogue.hasCredentials) log(`Local catalogue not configured: ${catalogue.reason}`);
+// localStatus lets list_sources and check_source_health report the role's real state (verified or not).
+const local = catalogue.hasCredentials
+  ? { listLocalWorks: catalogue.listLocalWorks, getLocalWork: catalogue.getLocalWork, localStatus: catalogue }
+  : {};
 
 const imslpGate = createImslpGate();
 const lieder = createLiederCatalog();
@@ -64,7 +67,7 @@ const operations = createScoreOperations({
 });
 
 const handle = serveStdio(() => createMcpServer(operations, { logger }), { onerror: (error) => log(`transport error: ${error.message}`) });
-log('ready on stdio (read-only; Europeana ' + (europeana.configured ? 'configured' : 'not configured') + ', local catalogue ' + (catalogue.configured ? `configured (read-only role "${catalogue.role}", verified on first use)` : 'not configured') + ').');
+log('ready on stdio (read-only; Europeana ' + (europeana.configured ? 'configured' : 'not configured') + ', local catalogue ' + (catalogue.hasCredentials ? `pending verification (role "${catalogue.role}" is checked read-only on first use)` : 'not configured') + ').');
 
 let closing = false;
 async function shutdown(reason) {

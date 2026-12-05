@@ -123,6 +123,16 @@ export function createScoreOperations(deps) {
   const logger = deps.logger ?? { error() {} };
   const workDetails = deps.workDetails ?? {};
   const localAvailable = typeof deps.listLocalWorks === 'function';
+  /**
+   * The local catalogue's real state. deps.localStatus (the database adapter) knows whether its
+   * role passed the read-only check; without it, a wired catalogue counts as available.
+   * @param {boolean} check  run the adapter's one-time verification if it is still pending
+   */
+  async function localState(check) {
+    if (!localAvailable) return { status: 'not-configured', reason: 'The local catalogue is not configured on this server.' };
+    if (!deps.localStatus) return { status: 'available', reason: null };
+    return check ? deps.localStatus.verify() : deps.localStatus.state();
+  }
   const notConfigured = () => Object.assign(new Error('The local catalogue is not configured (no database).'), { name: 'SourceNotConfiguredError' });
   const listLocalWorks = localAvailable ? deps.listLocalWorks : async () => { throw notConfigured(); };
   const limit = createLimiter(deps.limits?.callsPerMinute ?? 30, 60_000, now);
@@ -301,13 +311,24 @@ export function createScoreOperations(deps) {
       };
     },
 
-    /** The catalogues and whether each is configured here. */
-    listSources() {
-      const configured = { local: localAvailable, europeana: Boolean(deps.configured?.europeana) };
-      const rows = SOURCE_CATALOGUE.map((s) => ({ ...s, configured: configured[s.code] ?? true }));
+    /**
+     * The catalogues and whether each is usable here. The local catalogue is "available" only
+     * when its database role has been verified read-only: an unverified role is checked now
+     * (one read-only query, once per process while it succeeds), never assumed.
+     */
+    async listSources() {
+      const local = await localState(true);
+      const states = {
+        local,
+        europeana: deps.configured?.europeana ? { status: 'available', reason: null } : { status: 'not-configured', reason: 'EUROPEANA_API_KEY is not set on this server.' },
+      };
+      const rows = SOURCE_CATALOGUE.map((s) => {
+        const state = states[s.code] ?? { status: 'available', reason: null };
+        return { ...s, configured: state.status === 'available', status: state.status, statusReason: state.reason };
+      });
       return {
         result_version: RESULT_VERSION, tool: 'list_sources', status: 'ok',
-        headline: `${rows.length} sources: ${rows.filter((r) => r.configured).length} configured here.`,
+        headline: `${rows.length} sources: ${rows.filter((r) => r.configured).length} available here${local.status === 'available' ? '' : `; the local catalogue is ${local.status}`}.`,
         rows,
         accessStatuses: ACCESS_STATUSES.map((status) => ({ status, description: ACCESS_DESCRIPTIONS[status] })),
       };
@@ -333,6 +354,12 @@ export function createScoreOperations(deps) {
           let note = null;
           if (health === 'healthy' && code !== 'local' && response.results.length === 0) { health = 'unexpected-response'; note = `no results for the probe "${HEALTH_PROBES[code]}"`; }
           if (health === 'healthy' && response.results.some((r) => !r.title || (r.pageUrl && !/^https:\/\//.test(r.pageUrl)))) { health = 'unexpected-response'; note = 'malformed records'; }
+          // The local catalogue says why it is off: no credentials, a refused role, or unreachable.
+          if (code === 'local' && health !== 'healthy') {
+            const local = await localState(false);
+            if (local.status === 'unreachable') health = 'unavailable';
+            note = local.reason ?? note;
+          }
           return { source: code, health, probe: HEALTH_PROBES[code], returned: response.results.length, durationMs: now() - started, note };
         })));
       }
