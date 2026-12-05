@@ -1228,8 +1228,11 @@ export interface components {
             understoodBy: "language-model" | "rules";
             languageModel: {
                 model: string | null;
-                /** @enum {string} */
-                status: "used" | "not-configured" | "quota" | "rate-limited" | "timeout" | "unavailable" | "bad-response";
+                /**
+                 * @description used, or why the language model could not be used (Georgio then falls back to built-in rules).
+                 * @enum {string}
+                 */
+                status: "used" | "not-configured" | "quota" | "bad-request" | "auth" | "forbidden" | "model-not-found" | "rate-limited" | "timeout" | "network" | "provider-error" | "unavailable" | "bad-response" | "truncated" | "schema-mismatch";
             };
             constraints: components["schemas"]["GeorgioConstraints"];
             changes: string[];

@@ -29,6 +29,7 @@ fetches, cleans and safely stores the data.
 - [Where the data lives](#where-the-data-lives)
 - [Europeana (third external source)](#europeana-third-external-source)
 - [Internet Archive (fourth external source)](#internet-archive-fourth-external-source)
+- [007 Georgio's language model (GroqCloud)](#007-georgios-language-model-groqcloud)
 - [Limitations and future work](#limitations-and-future-work)
 - [Data source](#data-source)
 
@@ -676,6 +677,33 @@ mise exec -- npm run agent:dev -- --task integrations          # live: the Inter
 ```
 
 The Development Assistant diagnoses Internet Archive endpoint failures, 429, timeouts, invalid JSON, unexpected response shapes, incomplete records, unexpected file formats and broken "Download PDF" links (one HEAD request, nothing downloaded), each reported as specific to the Internet Archive when the other sources work. Because an HTTP 200 is not proof of correct results, it also searches a non-music probe ("academic achievement test scores", which matches about 2,000 education documents in the archive) and warns if any result comes back.
+
+## 007 Georgio's language model (GroqCloud)
+
+Georgio uses a language model for two things only: turning a message into search constraints ("intent") and explaining the verified results ("explanation"). It never supplies works, scores or links. Without a working model it falls back to built-in rules and a template explanation, and search keeps working.
+
+**Configuration (server side only).** `GEORGIO_LLM_API_KEY` (Railway variable, or `.env` locally; never committed or sent to the browser). Optional: `GEORGIO_LLM_MODEL` (default `openai/gpt-oss-20b`), `GEORGIO_LLM_BASE_URL` (default `https://api.groq.com/openai/v1`), `GEORGIO_LLM_DAILY_LIMIT` / `GEORGIO_LLM_MINUTE_LIMIT` (local caps). Requests use Groq's strict structured outputs (`response_format` `json_schema`, `strict: true`), `reasoning_effort: low`, `temperature: 0.2` and `max_completion_tokens` of 1,600 (intent) and 1,200 (explanation). Reasoning tokens count towards that budget.
+
+**When the model cannot be used**, the chat response's `languageModel.status` and one log line say why. The log line holds safe facts only (no key, header, prompt, conversation or response body), for example:
+
+```
+Georgio language model failed: stage=intent provider=api.groq.com model=openai/gpt-oss-20b category=schema-mismatch status=400 code=json_validate_failed fallback=built-in rules
+```
+
+| Category | Meaning |
+|---|---|
+| `bad-request` | HTTP 400/413/422: invalid or unsupported request |
+| `schema-mismatch` | the answer did not match the JSON schema (Groq `json_validate_failed`, or our own check) |
+| `auth` / `forbidden` | HTTP 401 (key missing or invalid) / 403 |
+| `model-not-found` | HTTP 404: model or endpoint |
+| `rate-limited` / `quota` | HTTP 429 / the local daily or minute cap |
+| `timeout` / `network` | no answer in time / connection or DNS failure |
+| `provider-error` | HTTP 5xx |
+| `bad-response` / `truncated` | no usable JSON (including Groq `output_parse_failed`) / cut off at `max_completion_tokens` |
+
+**Incident 05/12/2026.** Production always fell back to the rules. The adapter reported every failure as "unavailable"; the classified error then showed HTTP 400 `json_validate_failed`: the model wrote `null` for `clarificationOptions`, which the schema requires to be an array. The prompt said "otherwise null" for the question just before the options, and never mentioned `highlights` in the explanation. Both prompts now state that every array field is always an array (`[]` when empty) and never null. The schemas stay strict.
+
+**Diagnosis.** `npm run agent:dev -- --task integrations` reports whether the model is configured without calling it. Add `--allow-llm-call` to send one tiny request per schema with Georgio's real prompts (this uses API quota). It reports authentication, unsupported model, rate limit, invalid structured-output request, schema mismatch, timeout, network failure or success.
 
 ## Limitations and future work
 

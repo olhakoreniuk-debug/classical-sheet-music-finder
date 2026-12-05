@@ -1,6 +1,7 @@
 // npm run agent:dev -- [--task diagnose|health|tests|contract|integrations]
 //                      [--json report.json] [--max-steps N] [--api-url http://localhost:3000]
-//                      [--demo type-mismatch|external-failure]
+//                      [--demo type-mismatch|external-failure] [--allow-llm-call]
+//   --allow-llm-call  lets the language-model check send two tiny requests (uses API quota)
 //
 // The Development Assistant: diagnoses this project with read-only tools in a
 // bounded agent loop and prints each decision, its evidence and the
@@ -57,6 +58,8 @@ async function main() {
       'max-steps': { type: 'string' },
       'api-url': { type: 'string' },
       demo: { type: 'string' },
+      // Explicit authorization to spend language-model quota (two tiny requests).
+      'allow-llm-call': { type: 'boolean', default: false },
     },
     strict: true,
   });
@@ -67,7 +70,7 @@ async function main() {
   const env = { ...process.env, ...(values['api-url'] ? { DEV_ASSISTANT_API_URL: values['api-url'] } : {}) };
   if (values['api-url'] && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(values['api-url'])) throw new Error('--api-url must be a local http://localhost:PORT address');
 
-  let ctx = createContext(env);
+  let ctx = { ...createContext(env), allowLlmCall: values['allow-llm-call'] };
   let task = values.task;
   if (values.demo) {
     ({ ctx, task } = demoContext(values.demo, ctx));
