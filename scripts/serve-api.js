@@ -64,7 +64,7 @@ const georgioDeps = {
 };
 // Free-tier language model for conversations (server-side key only; optional).
 const chatModelConfig = readChatModelConfig(process.env);
-const languageModel = createChatModel(chatModelConfig);
+const languageModel = createChatModel(chatModelConfig, { logger: console });
 const app = createApp({
   useCases: {
     listWorks: (criteria) => listWorks(ports, criteria),
